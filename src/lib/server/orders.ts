@@ -193,3 +193,30 @@ export async function moveOrder(db: D1Database, number: string, to: OrderStatus,
   if (res.meta.changes !== 1) throw new Error(`Order ${order.number} changed while saving. Please try again.`);
   return (await ownerOrder(db, order.number))!;
 }
+
+type Steps = { id: number; number: string; status: OrderStatus; paid_at: string | null; ordered_at: string | null; ready_at: string | null; refunded_cents: number };
+
+export function stepBefore(order: Omit<Steps, 'id' | 'number'>): OrderStatus | null {
+  if (!order.paid_at || order.refunded_cents > 0) return null;
+  if (order.status === 'ordered') return 'paid';
+  if (order.status === 'ready') return order.ordered_at ? 'ordered' : 'paid';
+  if (order.status === 'picked_up' || order.status === 'cancelled') return order.ready_at ? 'ready' : order.ordered_at ? 'ordered' : 'paid';
+  return null;
+}
+
+export async function moveOrderBack(db: D1Database, number: string, from: OrderStatus, to: OrderStatus): Promise<Order> {
+  const order = await db
+    .prepare('SELECT id, number, status, paid_at, ordered_at, ready_at, refunded_cents FROM orders WHERE number = ?')
+    .bind(number.trim().toUpperCase())
+    .first<Steps>();
+  if (!order) throw new Error(`There is no order ${number}.`);
+  if (order.status !== to) throw new Error(`Order ${order.number} changed since then, so it can’t be put back. Please check it.`);
+  if (stepBefore(order) !== from || !nextStatuses(from).includes(to)) throw new Error(`Order ${order.number} can’t be put back that way.`);
+  const stamp = STAMP[to];
+  const res = await db
+    .prepare(`UPDATE orders SET status = ?${stamp ? `, ${stamp} = NULL` : ''}${to === 'cancelled' ? ', cancel_reason = NULL' : ''} WHERE id = ? AND status = ?`)
+    .bind(from, order.id, to)
+    .run();
+  if (res.meta.changes !== 1) throw new Error(`Order ${order.number} changed while saving. Please try again.`);
+  return (await ownerOrder(db, order.number))!;
+}

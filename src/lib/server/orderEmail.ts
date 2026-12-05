@@ -1,6 +1,7 @@
 import type { Settings } from '$lib/settings';
 import { money } from '$lib/money';
 import type { Order } from './orders';
+import { morningEmail, type Today } from './today';
 
 export type OrderMail = { to: string[]; from: string; subject: string; text: string };
 export type Mailer = { send(message: OrderMail): Promise<unknown> };
@@ -50,6 +51,14 @@ export async function sendTestOrderEmail(env: MailEnv, s: Settings): Promise<str
   const sample = { subject: `TEST New order email · ${s.store.name}`, text: `This is a test from your store. New paid orders will arrive like this, from ${senderAddress(env, s)}.\n\nSee your orders: ${new URL(env.PUBLIC_URL).origin}/admin` };
   const did = await send(env, s, sample, 'test order email');
   return did.includes('failed') ? `${did}. Check that Email Routing is on for the domain and that each new-order address is verified there.` : `${did} to ${s.store.notify_emails.join(', ')}. Ask her to check her inbox (and spam).`;
+}
+
+export async function sendMorningEmail(env: MailEnv, s: Settings, t: Today): Promise<string> {
+  const mail = morningEmail(s, t, new URL(env.PUBLIC_URL).origin);
+  if (!mail) return 'no morning email: nothing to do';
+  const off = orderEmailsOff(env, s);
+  if (off) return `no morning email: ${off}`;
+  return send(env, s, mail, 'morning email');
 }
 
 async function send(env: MailEnv, s: Settings, mail: Omit<OrderMail, 'to' | 'from'>, what: string): Promise<string> {

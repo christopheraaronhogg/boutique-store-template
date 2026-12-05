@@ -1,10 +1,14 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import { keep, settle } from '$lib/adminForms';
+  import PhotoPicker from '$lib/components/admin/PhotoPicker.svelte';
   import PurseForm from '$lib/components/admin/PurseForm.svelte';
   import Toast from '$lib/components/admin/Toast.svelte';
+  import { dollarsText } from '$lib/money';
   import { photoSrc } from '$lib/photos';
   import type { ActionData, PageData } from './$types';
 
+  const MAX_PHOTOS = 10;
   let { data, form }: { data: PageData; form: ActionData } = $props();
   const p = $derived(data.product);
   const values = $derived(
@@ -12,27 +16,36 @@
       ? form.fields
       : {
           name: p.name,
-          price: String(p.price_cents / 100),
-          sale_price: p.sale_price_cents ? String(p.sale_price_cents / 100) : '',
+          price: dollarsText(p.price_cents),
+          sale_price: dollarsText(p.sale_price_cents),
           description: p.description,
           style: p.category_slug ?? '',
           status: p.status,
           sold: p.sold_out,
         },
   );
-  const added = $derived(data.added ? { done: `Added. ${p.status === 'live' ? 'It’s on the site.' : 'It shows on the site once you choose to show it.'}`, change_id: data.addedChange } : null);
-  const keep = () => async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) => update({ reset: false });
+  const added = $derived(
+    data.added
+      ? { done: `Added. ${p.status === 'live' ? 'It’s on the site.' : 'It shows on the site once you choose to show it.'}`, change_id: data.addedChange, more: { href: '/admin/purses/new', label: 'Add another' } }
+      : null,
+  );
+  let sends = $state(0);
+  let sending = $state(false);
 </script>
 
-<p><a href="/admin/purses">← All purses</a></p>
+<p class="backrow"><a class="sbtn" href="/admin/purses">← All purses</a></p>
 <h1>{p.name}</h1>
-<p><a href="/p/{p.slug}" target="_blank" rel="noopener">See it on the site</a></p>
+{#if p.status === 'live'}
+  <p><a class="sbtn" href="/p/{p.slug}" target="_blank" rel="noopener">See it on the site</a></p>
+{:else}
+  <p class="help">{p.status === 'draft' ? 'This is a draft. It isn’t on the site yet.' : 'This purse is hidden. It isn’t on the site.'}</p>
+{/if}
 
 <h2>Photos</h2>
 {#if p.photos.length === 0}
-  <p class="empty">No photos yet. Add some below.</p>
+  <p class="help">No photos yet. Add one below.</p>
 {:else}
-  <p class="meta">The top photo is the cover. Use the arrows to change the order.</p>
+  <p class="help">The top photo is the cover. Use the arrows to change the order.</p>
   <ul class="photos">
     {#each p.photos as ph, i (ph.id)}
       <li>
@@ -47,7 +60,7 @@
           method="post"
           action="?/removePhoto"
           use:enhance={({ cancel }) => {
-            if (!confirm('Remove this photo?')) cancel();
+            if (!confirm('Remove this photo? You can undo it.')) cancel();
             return keep();
           }}
         >
@@ -57,6 +70,27 @@
     {/each}
   </ul>
 {/if}
+<form
+  method="post"
+  action="?/addPhotos"
+  enctype="multipart/form-data"
+  class="stack addphotos"
+  use:enhance={() => {
+    sending = true;
+    return async ({ result, update }) => {
+      try {
+        await settle(result, update, true);
+      } finally {
+        sending = false;
+        sends++;
+      }
+    };
+  }}
+>
+  {#key sends}
+    <PhotoPicker label="Add photos" hint={sending ? '(adding…)' : '(they go on the site as soon as you pick them)'} max={MAX_PHOTOS} sendOnPick={true} />
+  {/key}
+</form>
 
 <h2>Details</h2>
 {#key [p.name, p.price_cents, p.sale_price_cents, p.description, p.category_slug, p.status, p.sold_out].join('|')}

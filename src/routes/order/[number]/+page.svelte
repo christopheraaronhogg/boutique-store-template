@@ -55,8 +55,7 @@
         <div style="text-align:left;margin-top:16px">
           <p>
             <b>What's next:</b>
-            {#if s.catalog.made_to_order}Ordered just for you{lead ? `, ready in about ${lead}` : ''}.{/if} We'll email you when it's ready. Then come by {fullAddress(s)}{#if s.store.address_note}
-              ({s.store.address_note}){/if}.
+            {#if s.catalog.made_to_order}Ordered just for you{lead ? `, ready in about ${lead}` : ''}.{/if} We'll email you when it's ready. Then come by {fullAddress(s)}{#if s.store.address_note}{` (${s.store.address_note})`}{/if}.
           </p>
           {#if s.fulfillment.pickup_instructions}<p>{s.fulfillment.pickup_instructions}</p>{/if}
         </div>

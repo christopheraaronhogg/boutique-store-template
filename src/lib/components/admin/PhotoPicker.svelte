@@ -2,13 +2,14 @@
   import { onMount } from 'svelte';
   import { shrinkPhoto } from '$lib/shrinkPhoto';
 
-  const MAX = 10;
-  let { label, hint, isNew, working = $bindable(0) }: { label: string; hint: string; isNew: boolean; working?: number } = $props();
+  let { label, hint, max = 10, sendOnPick = false, working = $bindable(0) }: { label: string; hint: string; max?: number; sendOnPick?: boolean; working?: number } = $props();
 
   let collecting = $state(false);
   let picked = $state<{ file: File; url: string }[]>([]);
   let carrier = $state<HTMLInputElement>();
-  const room = $derived(MAX - picked.length - working);
+  let sent = $state(false);
+  const room = $derived(max - picked.length - working);
+  const closed = $derived(room <= 0 || (sendOnPick && (working > 0 || sent)));
 
   onMount(() => {
     try {
@@ -38,6 +39,10 @@
       working--;
       sync();
     }
+    if (sendOnPick && files.length > 0 && carrier?.form) {
+      sent = true;
+      carrier.form.requestSubmit();
+    }
   }
 
   function drop(i: number) {
@@ -58,29 +63,32 @@
   {#if collecting}
     <div class="picker-buttons">
       <label class="bigbtn hot">
-        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onchange={take} disabled={room <= 0} />
+        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onchange={take} disabled={closed} />
         Take a photo
       </label>
       <label class="bigbtn">
-        <input type="file" accept="image/jpeg,image/png,image/webp" multiple onchange={take} disabled={room <= 0} />
+        <input type="file" accept="image/jpeg,image/png,image/webp" multiple={max > 1} onchange={take} disabled={closed} />
         Choose from my photos
       </label>
     </div>
     <input class="carrier" type="file" name="photos" multiple tabindex="-1" aria-hidden="true" bind:this={carrier} />
     {#if working > 0}<p class="hint" role="status">Getting {working === 1 ? 'the photo' : `${working} photos`} ready…</p>{/if}
-    {#if picked.length}
+    {#if sendOnPick}
+      {#if picked.length && working === 0}<p class="hint" role="status">Adding {picked.length === 1 ? 'the photo' : `${picked.length} photos`}…</p>{/if}
+    {:else if picked.length}
       <ul class="picked">
         {#each picked as p, i (p.url)}
           <li>
             <img src={p.url} alt="Photo {i + 1}" />
-            <span class="grow">{isNew ? (i === 0 ? 'Cover photo' : `Photo ${i + 1}`) : `New photo ${i + 1}`}</span>
-            {#if isNew && i > 0}<button class="sbtn" type="button" onclick={() => first(i)}>Make first</button>{/if}
+            <span class="grow">{i === 0 ? 'Cover photo' : `Photo ${i + 1}`}</span>
+            {#if i > 0}<button class="sbtn" type="button" onclick={() => first(i)}>Make first</button>{/if}
             <button class="sbtn warn" type="button" onclick={() => drop(i)}>Remove</button>
           </li>
         {/each}
       </ul>
     {/if}
   {:else}
-    <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label={label} />
+    <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple={max > 1} aria-label={label} />
+    {#if sendOnPick}<button class="sbtn hot" type="submit">Add</button>{/if}
   {/if}
 </div>

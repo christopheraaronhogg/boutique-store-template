@@ -7,13 +7,15 @@ import { EDITABLE_SECTIONS, nextSection, SETUP_STORE_KEYS, setupStoreValue, type
 export const BRAND_IMAGES = ['logo', 'logo_mark', 'logo_tall', 'logo_footer', 'icon'] as const;
 export type BrandImage = (typeof BRAND_IMAGES)[number];
 export type SetupStoreKey = (typeof SETUP_STORE_KEYS)[number];
+export type KitPicture = { picture: Picture };
+type SetupPicture = PhotoInput | KitPicture;
 
 export type SetupProfile = {
   sections?: Partial<Record<EditableSection, unknown>>;
   store_setup?: Partial<Record<SetupStoreKey, unknown>>;
-  brand_images?: Partial<Record<BrandImage, PhotoInput>>;
-  owner_photo?: PhotoInput;
-  top_photo?: PhotoInput;
+  brand_images?: Partial<Record<BrandImage, SetupPicture>>;
+  owner_photo?: SetupPicture;
+  top_photo?: SetupPicture;
 };
 
 export type SetupResult = { changed: string[]; images: Record<string, string> };
@@ -48,7 +50,7 @@ export async function applySetup(db: D1Database, bucket: R2Bucket, profile: Setu
     }
   }
 
-  const brand = Object.entries(profile.brand_images ?? {}).filter((e): e is [string, PhotoInput] => e[1] !== undefined);
+  const brand = Object.entries(profile.brand_images ?? {}).filter((e): e is [string, SetupPicture] => e[1] !== undefined);
   for (const [field] of brand) {
     if (!BRAND_IMAGES.includes(field as BrandImage)) throw new OwnerProblem(`"${field}" is not a brand image. Images: ${BRAND_IMAGES.join(', ')}.`);
   }
@@ -58,7 +60,7 @@ export async function applySetup(db: D1Database, bucket: R2Bucket, profile: Setu
   let total = 0;
   for (const [field, input] of [...brand, ...spots.map((spot) => [spot, profile[spot]!] as const)]) {
     try {
-      const picture = await pictureFrom(input, fetcher);
+      const picture = 'picture' in input ? input.picture : await pictureFrom(input, fetcher);
       total += picture.bytes.byteLength;
       if (total > MAX_SETUP_BYTES) throw new OwnerProblem(`${field}: the pictures add up to more than 40 MB. Send smaller copies, or set some later with set_store_photo.`);
       pictures.set(field, picture);

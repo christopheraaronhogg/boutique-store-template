@@ -1,5 +1,6 @@
 import { loadSettings, saveSection } from '$lib/server/settings';
 import { SCRIPT_FONTS, type Settings, type SettingsSection } from '$lib/settings';
+import { contrast } from './contrast';
 import { OwnerProblem } from './purses';
 
 export const EDITABLE_SECTIONS = ['store', 'home', 'about', 'banner', 'hours', 'closures', 'fulfillment', 'policies', 'catalog', 'theme'] as const;
@@ -63,6 +64,8 @@ export function setupStoreValue(key: (typeof SETUP_STORE_KEYS)[number], value: u
 }
 
 const LOOKS = ['lady', 'charm'];
+const READABLE = 4.5;
+const BUTTON_READABLE = 3;
 
 function cleanTheme(current: Settings['theme'], changes: unknown): Settings['theme'] {
   if (!isObject(changes)) throw new OwnerProblem('Send the theme changes as named fields.');
@@ -80,7 +83,11 @@ function cleanTheme(current: Settings['theme'], changes: unknown): Settings['the
     }
     next[key] = value;
   }
-  return next as Settings['theme'];
+  const theme = next as Settings['theme'];
+  const moved = (key: 'ink' | 'cream' | 'hot') => theme[key].toLowerCase() !== current[key].toLowerCase();
+  if ((moved('ink') || moved('cream')) && contrast(theme.ink, theme.cream) < READABLE) throw new OwnerProblem('That text color is too hard to read on that page background. Pick a darker text color or a lighter background.');
+  if (moved('hot') && contrast('#ffffff', theme.hot) < BUTTON_READABLE) throw new OwnerProblem('That main color is too light for the white words on the buttons. Pick a darker one.');
+  return theme;
 }
 
 function mergeObject(section: string, current: Record<string, unknown>, changes: unknown): Record<string, unknown> {
@@ -110,7 +117,8 @@ function cleanValue(key: string, was: unknown, value: unknown): unknown {
     if (typeof value !== 'number' || !Number.isFinite(value)) throw new OwnerProblem(`${key} should be a number.`);
     return value;
   }
-  if (Array.isArray(was) && was.some((item) => typeof item !== 'string')) return cleanRows(key, was, value);
+  if (key in ROW_FIELDS) return cleanRows(key, ROW_FIELDS[key], value);
+  if (Array.isArray(was) && was.some((item) => typeof item !== 'string')) return cleanRows(key, rowFields(key, was), value);
   if (Array.isArray(was)) {
     if (!Array.isArray(value) || value.length > 20 || !value.every((v) => typeof v === 'string')) throw new OwnerProblem(`${key} should be a list of up to 20 short texts.`);
     return value.map((v: string) => clip(v, 200));
@@ -121,11 +129,21 @@ function cleanValue(key: string, was: unknown, value: unknown): unknown {
   return clip(value, 4000);
 }
 
-function cleanRows(key: string, was: unknown[], value: unknown): Record<string, string>[] {
+const ROW_FIELDS: Record<string, string[]> = {
+  trust: ['icon', 'title', 'text'],
+  in_store_lines: ['name', 'icon'],
+  facts: ['big', 'small'],
+};
+
+function rowFields(key: string, was: unknown[]): string[] {
   const fields = [...new Set(was.flatMap((item) => (isObject(item) ? Object.keys(item) : [])))];
   if (fields.length === 0 || was.some((item) => !isObject(item) || Object.values(item).some((v) => typeof v !== 'string'))) {
     throw new OwnerProblem(`${key} can't be changed here.`);
   }
+  return fields;
+}
+
+function cleanRows(key: string, fields: string[], value: unknown): Record<string, string>[] {
   const shape = `{${fields.map((k) => `"${k}": "…"`).join(', ')}}`;
   if (!Array.isArray(value) || value.length > 12) throw new OwnerProblem(`${key} should be a list of up to 12 rows like ${shape}.`);
   return value.map((row) => {

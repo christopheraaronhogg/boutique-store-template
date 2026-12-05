@@ -7,7 +7,11 @@ export type UploadLink = { productId: number; publish: boolean };
 
 export async function makeUploadLink(db: D1Database, origin: string, productId: number, publishOnUpload = false): Promise<{ url: string; expires_at: string }> {
   await purse(db, productId);
-  await db.prepare("DELETE FROM photo_upload_links WHERE expires_at < datetime('now')").run();
+  // A purse still waiting to go live on its first photos keeps waiting when a fresh link replaces an expired one.
+  const waiting = await db.prepare('SELECT 1 FROM photo_upload_links WHERE product_id = ? AND publish_on_upload = 1 LIMIT 1').bind(productId).first();
+  if (waiting) publishOnUpload = true;
+  // Expired links that still promise to put a purse live are kept (for 30 days) so the next link can carry that on.
+  await db.prepare("DELETE FROM photo_upload_links WHERE expires_at < datetime('now') AND (publish_on_upload = 0 OR expires_at < datetime('now', '-30 days'))").run();
   const token = randomToken();
   const row = await db
     .prepare(

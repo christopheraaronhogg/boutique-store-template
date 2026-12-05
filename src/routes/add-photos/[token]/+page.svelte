@@ -1,6 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import { photoSrc } from '$lib/photos';
+  import { shrinkPhoto } from '$lib/shrinkPhoto';
   import type { ActionData, PageData } from './$types';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -23,8 +24,11 @@
       <form
         method="post"
         enctype="multipart/form-data"
-        use:enhance={() => {
+        use:enhance={async ({ formData }) => {
           sending = true;
+          const files = formData.getAll('photos').filter((f): f is File => f instanceof File && f.size > 0);
+          formData.delete('photos');
+          for (const f of files) formData.append('photos', await shrinkPhoto(f));
           return async ({ update }) => {
             await update();
             sending = false;
@@ -36,7 +40,7 @@
           <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple required />
           <span class="hint">The first photo you pick shows first if the purse has none yet.{#if data.publish && p.status !== 'live'}{' '}The purse goes on the site once photos are added.{/if}</span>
         </div>
-        <button class="btn btn-hot" type="submit" disabled={sending}>{sending ? 'Adding…' : 'Add photos'}</button>
+        <button class="btn btn-hot" type="submit" disabled={sending}>{sending ? 'Adding… keep this page open' : 'Add photos'}</button>
       </form>
       {#if p.photos.length}
         <h3>On the purse now</h3>

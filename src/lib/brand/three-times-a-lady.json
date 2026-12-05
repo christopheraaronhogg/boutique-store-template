@@ -13,7 +13,7 @@
       "address_note": "Across from Sam's Club",
       "phone": "(870) 206-8021",
       "facebook_url": "",
-      "award_text": "Voted Best of Northeast Arkansas 2026",
+      "award_text": "Voted Best Boutique in Northeast Arkansas 2026",
       "order_prefix": "TTL-",
       "notify_emails": [],
       "order_email_from": "",
@@ -33,32 +33,32 @@
       "hero_text": "Shop Pamela's purses online, then pick yours up at the boutique on Race Street in Jonesboro.",
       "hero_photo_note": "Hero photo goes here",
       "watermark": "Lady",
-      "seal_text": "BEST OF NORTHEAST ARKANSAS · 2026 ·",
+      "seal_text": "BEST BOUTIQUE · NE ARKANSAS · 2026 ·",
       "ticks": [
-        "Free store pickup",
-        "Pay from your phone"
+        "Ready in 2–3 weeks",
+        "Free pickup in Jonesboro"
       ],
       "ribbon": [
         "Order online",
         "Pick up in Jonesboro",
-        "Voted Best of Northeast Arkansas 2026",
+        "Voted Best Boutique in Northeast Arkansas 2026",
         "Three Times a Lady"
       ],
       "trust": [
         {
+          "icon": "clock",
+          "title": "Ready in 2–3 weeks",
+          "text": "Each purse is ordered just for you when you buy it"
+        },
+        {
           "icon": "bag",
-          "title": "Free store pickup",
-          "text": "Order online, pick up in Jonesboro"
+          "title": "Free pickup in Jonesboro",
+          "text": "We email you the day it arrives"
         },
         {
           "icon": "heart",
           "title": "Picked by Pamela",
           "text": "Every bag chosen by hand"
-        },
-        {
-          "icon": "clock",
-          "title": "Ordered just for you",
-          "text": "Each purse is ordered when you buy it"
         }
       ],
       "in_store_lines": [
@@ -98,7 +98,7 @@
       "facts": [
         {
           "big": "Jonesboro",
-          "small": "Race Street, Suite 4"
+          "small": "2111 Race Street, Suite 4"
         },
         {
           "big": "Purses",
@@ -106,7 +106,7 @@
         },
         {
           "big": "2026",
-          "small": "Voted Best of Northeast Arkansas"
+          "small": "Voted Best Boutique in Northeast Arkansas"
         }
       ],
       "photo_key": null

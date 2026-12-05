@@ -115,6 +115,50 @@ describe('the phone photo link', () => {
     expect(await uploadLink(db, '../../etc')).toBeNull();
   });
 
+  it('keeps a waiting purse waiting to go live when its link expires and a new one is made', async () => {
+    const id = await makePurse({ name: 'Late Photos Bag' });
+    await changePurse(db, id, { status: 'draft' });
+    await makeUploadLink(db, 'https://shop.example', id, true);
+    await db.prepare("UPDATE photo_upload_links SET expires_at = datetime('now', '-1 minute') WHERE product_id = ?").bind(id).run();
+    const fresh = (await makeUploadLink(db, 'https://shop.example', id)).url.split('/').pop()!;
+    expect((await uploadLink(db, fresh))?.publish).toBe(true);
+    expect(await publishOnce(db, id)).toBe(true);
+    const after = (await makeUploadLink(db, 'https://shop.example', id)).url.split('/').pop()!;
+    expect((await uploadLink(db, after))?.publish).toBe(false);
+  });
+
+  it('keeps that promise when a link for another purse clears out old links', async () => {
+    const id = await makePurse({ name: 'Busy Day Bag' });
+    const other = await makePurse({ name: 'Next Bag' });
+    await changePurse(db, id, { status: 'draft' });
+    await makeUploadLink(db, 'https://shop.example', id, true);
+    await db.prepare("UPDATE photo_upload_links SET expires_at = datetime('now', '-1 minute') WHERE product_id = ?").bind(id).run();
+    await makeUploadLink(db, 'https://shop.example', other);
+    const fresh = (await makeUploadLink(db, 'https://shop.example', id)).url.split('/').pop()!;
+    expect((await uploadLink(db, fresh))?.publish).toBe(true);
+  });
+
+  it('keeps the promise when she saves other edits with the status left as it was', async () => {
+    const id = await makePurse({ name: 'Price Fix Bag' });
+    await changePurse(db, id, { status: 'draft' });
+    const link = (await makeUploadLink(db, 'https://shop.example', id, true)).url.split('/').pop()!;
+    await changePurse(db, id, { status: 'draft', price: 41 });
+    expect((await uploadLink(db, link))?.publish).toBe(true);
+  });
+
+  it('drops the promise once the owner sets the status herself', async () => {
+    const id = await makePurse({ name: 'Her Call Bag' });
+    await changePurse(db, id, { status: 'draft' });
+    const first = (await makeUploadLink(db, 'https://shop.example', id, true)).url.split('/').pop()!;
+    await changePurse(db, id, { status: 'live' });
+    await changePurse(db, id, { status: 'draft' });
+    expect((await uploadLink(db, first))?.publish).toBe(false);
+    const fresh = (await makeUploadLink(db, 'https://shop.example', id)).url.split('/').pop()!;
+    expect((await uploadLink(db, fresh))?.publish).toBe(false);
+    expect(await publishOnce(db, id)).toBe(false);
+    expect((await purse(db, id)).status).toBe('draft');
+  });
+
   it('publishes a draft once and never brings back a purse the owner hid', async () => {
     const id = await makePurse({ name: 'Retake Bag' });
     await changePurse(db, id, { status: 'draft' });

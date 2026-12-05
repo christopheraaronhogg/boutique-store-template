@@ -194,10 +194,10 @@ function upsert(db: D1Database, table: 'products' | 'photos', row: Row): D1Prepa
     .bind(...cols.map((c) => row[c] as string | number | null));
 }
 
-const UNDID = 'Undid: ';
-const PUT_BACK = 'Put back: ';
+export const UNDID = 'Undid: ';
+export const PUT_BACK = 'Put back: ';
 
-function undoSummary(summary: string): string {
+export function undoSummary(summary: string): string {
   if (summary.startsWith(UNDID)) return `${PUT_BACK}${summary.slice(UNDID.length)}`;
   if (summary.startsWith(PUT_BACK)) return `${UNDID}${summary.slice(PUT_BACK.length)}`;
   return `${UNDID}${summary}`;
@@ -242,19 +242,21 @@ export async function undoChange(db: D1Database, id?: number): Promise<{ undid: 
   return { undid: card(done, await whyNot(db, done)), undo_id: undoId };
 }
 
-export async function recentChanges(db: D1Database, limit = 10): Promise<ChangeCard[]> {
+export type Describe = (before: State, after: State) => string[];
+
+export async function recentChanges(db: D1Database, limit = 10, words: Describe = describe): Promise<ChangeCard[]> {
   const { results } = await db.prepare('SELECT * FROM change_history ORDER BY id DESC LIMIT ?').bind(Math.min(Math.max(limit, 1), 50)).all<Entry>();
   const cards: ChangeCard[] = [];
-  for (const [i, e] of results.entries()) cards.push(i < CHECKED_IN_LIST ? card(e, await whyNot(db, e)) : card(e, undefined));
+  for (const [i, e] of results.entries()) cards.push(i < CHECKED_IN_LIST ? card(e, await whyNot(db, e), words) : card(e, undefined, words));
   return cards;
 }
 
-function card(e: Entry, blocked: string | null | undefined): ChangeCard {
+function card(e: Entry, blocked: string | null | undefined, words: Describe = describe): ChangeCard {
   return {
     id: e.id,
     when: `${e.created_at.replace(' ', 'T')}Z`,
     what: e.summary,
-    changed: describe(JSON.parse(e.before_state) as State, JSON.parse(e.after_state) as State),
+    changed: words(JSON.parse(e.before_state) as State, JSON.parse(e.after_state) as State),
     undone: e.undone_by !== null,
     is_undo: e.undoes !== null,
     ...(blocked === undefined ? {} : { can_undo: blocked === null }),

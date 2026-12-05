@@ -110,6 +110,16 @@ export async function createPurse(db: D1Database, input: NewPurse): Promise<Prod
   return purse(db, row!.id);
 }
 
+export const REPEAT_MINUTES = 10;
+
+export async function justAdded(db: D1Database, name: string, price: number): Promise<Product | null> {
+  const row = await db
+    .prepare(`SELECT id FROM products WHERE name = ? COLLATE NOCASE AND price_cents = ? AND is_sample = 0 AND status != 'hidden' AND created_at >= datetime('now', '-${REPEAT_MINUTES} minutes') ORDER BY id DESC LIMIT 1`)
+    .bind(cleanName(name), toCents(price, 'The price'))
+    .first<{ id: number }>();
+  return row ? purse(db, row.id) : null;
+}
+
 export async function changePurse(db: D1Database, id: number, changes: PurseChanges): Promise<Product> {
   const current = await purse(db, id);
   const sets: string[] = [];
@@ -141,7 +151,57 @@ export async function changePurse(db: D1Database, id: number, changes: PurseChan
     .prepare(`UPDATE products SET ${sets.join(', ')} WHERE id = ?`)
     .bind(...values, id)
     .run();
+  // Setting the status by hand settles it: no phone photo link may change it later.
+  if (changes.status !== undefined && changes.status !== current.status) await db.prepare('UPDATE photo_upload_links SET publish_on_upload = 0 WHERE product_id = ? AND publish_on_upload = 1').bind(id).run();
   return purse(db, id);
+}
+
+const IDS_PER_STATEMENT = 90;
+
+function chunked(ids: number[]): number[][] {
+  const chunks: number[][] = [];
+  for (let i = 0; i < ids.length; i += IDS_PER_STATEMENT) chunks.push(ids.slice(i, i + IDS_PER_STATEMENT));
+  return chunks;
+}
+
+const marks = (ids: number[]) => ids.map(() => '?').join(', ');
+
+export async function purseNames(db: D1Database, ids: number[]): Promise<Map<number, string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const results = await db.batch<{ id: number; name: string }>(chunked(unique).map((c) => db.prepare(`SELECT id, name FROM products WHERE id IN (${marks(c)})`).bind(...c)));
+  const found = new Map(results.flatMap((r) => r.results).map((r) => [Number(r.id), r.name]));
+  const missing = unique.find((id) => !found.has(id));
+  if (missing !== undefined) throw new OwnerProblem(`There is no purse with id ${missing}. It may have just been removed.`);
+  return new Map(unique.map((id) => [id, found.get(id)!]));
+}
+
+export type ManyChanges = Pick<PurseChanges, 'sold' | 'status'>;
+
+export async function changeMany(db: D1Database, ids: number[], changes: ManyChanges): Promise<string[]> {
+  const names = await purseNames(db, ids);
+  const sets: string[] = [];
+  const values: (string | number)[] = [];
+  if (changes.status !== undefined) {
+    sets.push('status = ?');
+    values.push(changes.status);
+    if (changes.status === 'live') sets.push("published_at = COALESCE(published_at, datetime('now'))");
+  }
+  if (changes.sold !== undefined) {
+    sets.push('sold_out = ?');
+    values.push(changes.sold ? 1 : 0);
+  }
+  if (sets.length > 0) {
+    sets.push("updated_at = datetime('now')", 'is_sample = 0');
+    const writes = chunked([...names.keys()]).flatMap((c) => [
+      ...(changes.status === undefined
+        ? []
+        : [db.prepare(`UPDATE photo_upload_links SET publish_on_upload = 0 WHERE publish_on_upload = 1 AND product_id IN (SELECT id FROM products WHERE id IN (${marks(c)}) AND status != ?)`).bind(...c, changes.status)]),
+      db.prepare(`UPDATE products SET ${sets.join(', ')} WHERE id IN (${marks(c)})`).bind(...values, ...c),
+    ]);
+    await db.batch(writes);
+  }
+  return [...names.values()];
 }
 
 export type PurseFilter = 'all' | 'live' | 'draft' | 'hidden' | 'sold' | 'samples';
@@ -274,6 +334,60 @@ export function planMove(ordered: Placed[], id: number, to: MoveTo): Map<number,
     const want = start + (i - from);
     if (ordered.find((r) => r.id === next[i])!.pos !== want) changes.set(next[i], want);
   }
+  return changes;
+}
+
+export type Place = 'first' | 'last' | { after: number } | { before: number };
+
+export function planPlace(ordered: Placed[], ids: number[], where: Place): Map<number, number> {
+  const picked = new Set(ids);
+  if (picked.size === 0) throw new OwnerProblem('Pick at least one purse to move.');
+  if ([...picked].some((id) => !ordered.some((r) => r.id === id))) throw new OwnerProblem('That purse isn’t in the list anymore.');
+  const moving = ordered.filter((r) => picked.has(r.id));
+  const rest = ordered.filter((r) => !picked.has(r.id));
+  let index = where === 'first' ? 0 : rest.length;
+  if (typeof where === 'object') {
+    const anchor = 'after' in where ? where.after : where.before;
+    if (picked.has(anchor)) throw new OwnerProblem('A purse can’t be moved next to itself. Pick a different purse to put it by.');
+    const at = rest.findIndex((r) => r.id === anchor);
+    if (at < 0) throw new OwnerProblem('The purse to put it next to isn’t in the list anymore.');
+    index = 'after' in where ? at + 1 : at;
+  }
+  const order = [...rest.slice(0, index), ...moving, ...rest.slice(index)];
+  if (order.every((r, i) => r.id === ordered[i].id)) return new Map();
+  const k = moving.length;
+  const prev = rest[index - 1]?.pos;
+  const next = rest[index]?.pos;
+  const start = prev === undefined ? (next === undefined ? 1 : next - k) : next === undefined || next - prev > k ? prev + 1 : null;
+  const changes = new Map<number, number>();
+  if (start !== null) {
+    moving.forEach((r, i) => {
+      if (r.pos !== start + i) changes.set(r.id, start + i);
+    });
+    return changes;
+  }
+  order.forEach((r, i) => {
+    if (r.pos !== i + 1) changes.set(r.id, i + 1);
+  });
+  return changes;
+}
+
+export const SORTS = { newest: 'Newest first', price_low: 'Price, low to high', price_high: 'Price, high to low', sold_last: 'Sold purses at the end' } as const;
+export type SortBy = keyof typeof SORTS;
+
+export async function planSort(db: D1Database, by: SortBy): Promise<Map<number, number>> {
+  const { results } = await db
+    .prepare('SELECT id, position AS pos, created_at, COALESCE(sale_price_cents, price_cents) AS price, sold_out FROM products ORDER BY position, id DESC')
+    .all<Placed & { created_at: string; price: number; sold_out: number }>();
+  const order = [...results];
+  if (by === 'newest') order.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+  if (by === 'price_low') order.sort((a, b) => a.price - b.price);
+  if (by === 'price_high') order.sort((a, b) => b.price - a.price);
+  if (by === 'sold_last') order.sort((a, b) => a.sold_out - b.sold_out);
+  const changes = new Map<number, number>();
+  order.forEach((r, i) => {
+    if (r.pos !== i + 1) changes.set(r.id, i + 1);
+  });
   return changes;
 }
 

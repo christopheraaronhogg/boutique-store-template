@@ -318,4 +318,24 @@ describe('setting up a new store in one call', () => {
     expect((await tool(store.STORE_KEY!, 'update_store_settings', { section: 'theme', changes: { gold: '#c39a43' } })).gold).toBe('#c39a43');
     expect((await tool(store.STORE_KEY!, 'update_store_settings', { section: 'theme', changes: { sparkle: '#ffffff' } })).error).toContain('not a theme field');
   });
+
+  it('answers "what do I need to do today?" with the three groups', async () => {
+    const today = await tool(store.STORE_KEY!, 'todays_to_do', {});
+    expect(Object.keys(today).sort()).toEqual(['on_the_way', 'ready_for_pickup', 'summary', 'to_order']);
+    expect(typeof today.summary).toBe('string');
+  });
+});
+
+describe('a brand-new store from the starter brand', () => {
+  it('takes the in-store rows and About facts even though they start empty', async () => {
+    const { DEFAULT_SETTINGS } = await import('$lib/settings');
+    const { nextSection } = await import('$lib/server/owner/settings');
+    expect(DEFAULT_SETTINGS.home.in_store_lines).toEqual([]);
+    expect(DEFAULT_SETTINGS.about.facts).toEqual([]);
+    const home = nextSection(DEFAULT_SETTINGS, 'home', { in_store_lines: [{ name: "Women's clothing", icon: 'shirt' }] }) as Record<string, unknown>;
+    expect(home.in_store_lines).toEqual([{ name: "Women's clothing", icon: 'shirt' }]);
+    const about = nextSection(DEFAULT_SETTINGS, 'about', { facts: [{ big: 'Jonesboro', small: '2111 Race Street, Suite 4' }] }) as Record<string, unknown>;
+    expect(about.facts).toEqual([{ big: 'Jonesboro', small: '2111 Race Street, Suite 4' }]);
+    expect(() => nextSection(DEFAULT_SETTINGS, 'home', { in_store_lines: ['Jewelry'] })).toThrow('in_store_lines row should look like {"name": "…", "icon": "…"}');
+  });
 });

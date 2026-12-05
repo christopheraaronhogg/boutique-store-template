@@ -11,5 +11,6 @@
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "boutique-store-photos" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "local-only" }],
   "send_email": [{ "name": "EMAIL" }],
+  "triggers": { "crons": ["0 13 * * *"] },
   "vars": { "IMAGE_RESIZING": "off" }
 }

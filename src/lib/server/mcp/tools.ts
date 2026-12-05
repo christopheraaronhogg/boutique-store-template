@@ -8,16 +8,19 @@ import { fullAddress } from '$lib/settings';
 import { moveOrder, nextStatuses, ownerOrder, ownerOrders, type Order, type OrderStatus } from '$lib/server/orders';
 import { MAX_PHOTOS_PER_CALL, PhotoProblem, pictureFrom } from '$lib/server/owner/images';
 import { clearStorePhoto, setStorePhoto, STORE_PHOTO_SPOTS } from '$lib/server/owner/storePhotos';
-import { addPhotos, changePurse, clearSamples, coverPhoto, createPurse, listPurses, OwnerProblem, purse, removePhoto, styles } from '$lib/server/owner/purses';
+import { addPhotos, changePurse, clearSamples, coverPhoto, createPurse, justAdded, listPurses, movePurse, OwnerProblem, planPlace, purse, purseNames, purseOrder, removePhoto, REPEAT_MINUTES, styles, type PhotoResult } from '$lib/server/owner/purses';
 import { changeSettings, describeEditable, EDITABLE_SECTIONS } from '$lib/server/owner/settings';
 import { applySetup, BRAND_IMAGES } from '$lib/server/owner/setup';
 import { addedPurse, beforeChange, recentChanges, recordChange, undoChange, type Targets } from '$lib/server/owner/history';
 import { makeUploadLink, UPLOAD_LINK_HOURS } from '$lib/server/owner/uploads';
 import { sendTestOrderEmail, type MailEnv } from '$lib/server/orderEmail';
+import { todayList } from '$lib/server/today';
 
 export type ToolContext = { db: D1Database; bucket: R2Bucket; origin: string; fetcher?: typeof fetch; mail?: MailEnv };
 
 export const MAX_CALL_BYTES = 24 * 1024 * 1024;
+
+export const STORE_HICCUP = "The store couldn't finish that just now. Before trying again, check what saved (list_purses with a search, list_orders or recent_changes) so nothing is done twice, then try once more. If it keeps happening, tell the owner to contact whoever set up her store.";
 
 const photo = z
   .object({
@@ -35,6 +38,7 @@ export const CHANGE_GUIDE: { she_says: string; do: string }[] = [
   { she_says: 'Add this purse (with photos and a price)', do: 'add_purse with name, price, description, style and photos' },
   { she_says: 'Change a price, name or description / put it on sale', do: 'list_purses search:"<words>" to find it, then update_purse (sale_price; null ends the sale)' },
   { she_says: 'This one sold / take it down / put it back up', do: 'update_purse sold:true, or status "hidden" / "live"' },
+  { she_says: 'Put this purse first / move the pink one after the black tote', do: 'move_purse with purse_ids and to:"first", "last", "after" or "before" (other_purse_id for after/before; find ids with list_purses)' },
   { she_says: 'Add more photos / use this as the main photo', do: 'add_photos (as_cover:true for the main photo), or set_cover_photo' },
   { she_says: 'Use this picture of me on the site', do: 'set_store_photo spot:"about"' },
   { she_says: 'Change the big photo at the top of the site', do: 'set_store_photo spot:"home"' },
@@ -50,6 +54,7 @@ export const CHANGE_GUIDE: { she_says: string; do: string }[] = [
   { she_says: 'Set up my new store (first time)', do: 'setup_store with the whole store profile in one call, after she says it looks right' },
   { she_says: 'Undo that / put it back the way it was', do: 'undo_change (no id undoes her last change; it puts back exactly what was there before)' },
   { she_says: 'What did we change? / undo the price change from yesterday', do: 'recent_changes, then undo_change change_id:<id>' },
+  { she_says: 'What do I need to do today?', do: 'todays_to_do (show it as a short table: to order from her supplier, on the way, ready for pickup)' },
   { she_says: 'What orders do I have?', do: 'list_orders (open orders by default)' },
   { she_says: 'Am I getting order emails? / turn on order emails', do: 'test_order_email (sends her a sample; if it says off or failed, it says why). Turning them on is step 7 of SETUP-PASTE.md' },
   { she_says: 'I ordered it / it came in / they picked it up', do: 'update_order status "ordered" / "ready" / "picked_up"' },
@@ -63,7 +68,7 @@ If you're not sure how to do something, call what_can_i_change first: it lists e
 What she says → what to call:
 ${GUIDE_TEXT}
 
-Adding a purse: from her photos, suggest a short name and a warm two-paragraph description, pick the style from store_summary, and use the price she gave. Unless she already said to post it, show her the name, price and description in one message and ask before calling add_purse. Send one photo with add_purse and the rest with add_photos, one per call. If a photo is more than about 2 MB, or she has several, give her the photo upload link (photo_upload_link) instead: the store handles big photos best that way. A call over 24 MB is refused. If you can't pass photos, call add_purse without them: the purse waits as a draft, and the link it returns lets her pick the photos on her phone, which puts it on the site.
+Adding a purse: from her photos, suggest a short name and a warm two-paragraph description, pick the style from store_summary, and use the price she gave. Unless she already said to post it, show her the name, price and description in one message and ask before calling add_purse. Send one photo with add_purse and the rest with add_photos, one per call. If a photo is more than about 2 MB, or she has several, give her the photo upload link (photo_upload_link) instead: the store handles big photos best that way. A call over 24 MB is refused. If you can't pass photos, call add_purse without them: the purse waits as a draft, and the link it returns lets her pick the photos on her phone, which puts it on the site. If add_purse times out or fails, calling it again with the same name and price is safe: it returns the purse already saved, adds any photos it is missing, and never makes a second copy.
 Prices are in US dollars. "sold" marks a one-of-a-kind purse as sold; "hidden" takes it off the site. Sample purses are placeholders; offer to remove them with remove_sample_purses once she has her own.
 Orders: move an order to "ordered" when she orders it from her supplier, "ready" when it arrives, and "picked_up" when the customer has it. Only cancel an order when she asks to.
 Undo: every change to purses, photos and store settings is saved in a history. When she says "undo that", "put it back" or "I liked it better before", call undo_change: with no id it undoes her most recent change, and you can undo again to step further back. To undo something older, call recent_changes and pass its change_id. Undoing an undo puts the change back. If undo_change says something was changed again since, tell her in plain words and undo the later change first. Order changes and emails to customers can't be undone. Changes to the website's code are not in this history; whoever set up her store rolls those back.
@@ -77,6 +82,40 @@ export function buildServer(ctx: ToolContext): McpServer {
     const result = await fn();
     const id = await recordChange(ctx.db, tool, summary(result), pending);
     return id !== null && result !== null && typeof result === 'object' && !Array.isArray(result) ? { ...result, change_id: id } : result;
+  };
+  const savePhotos = async (purseId: number, list: z.infer<typeof photos>): Promise<PhotoResult> => {
+    try {
+      return await addPhotos(ctx.db, ctx.bucket, purseId, list, false, ctx.fetcher);
+    } catch (e) {
+      if (e instanceof OwnerProblem || e instanceof PhotoProblem) return { added: [], problems: [e.message] };
+      console.error('add_purse photos failed', e);
+      const saved = await ctx.db.prepare('SELECT COUNT(*) AS n FROM photos WHERE product_id = ?').bind(purseId).first<{ n: number }>().catch(() => null);
+      return { added: [], problems: saved?.n ? [] : ['The photos could not be saved just now.'] };
+    }
+  };
+  const addRecorded = async (p: Product): Promise<boolean> =>
+    (await ctx.db
+      .prepare("SELECT 1 FROM change_history WHERE json_type(before_state, ?) = 'null' LIMIT 1")
+      .bind(`$.purses."${p.id}".row`)
+      .first()) !== null;
+  const repeatAdd = async (earlier: Product, args: { photos: z.infer<typeof photos>; status: 'live' | 'draft' | 'hidden' }) => {
+    const pending = await beforeChange(ctx.db, { purses: [earlier.id] });
+    const unrecorded = !(await addRecorded(earlier));
+    if (unrecorded) addedPurse(pending, earlier.id);
+    const problems = earlier.photos.length === 0 && args.photos.length > 0 ? (await savePhotos(earlier.id, args.photos)).problems : [];
+    let now = await purse(ctx.db, earlier.id);
+    if (now.photos.length > 0 && args.status === 'live' && now.status === 'draft') now = await changePurse(ctx.db, earlier.id, { status: 'live' });
+    const change_id = await recordChange(ctx.db, unrecorded ? 'add_purse' : 'add_photos', unrecorded ? `Added purse "${now.name}"` : `Finished adding "${now.name}"`, pending);
+    const link = now.photos.length === 0 ? await makeUploadLink(ctx.db, ctx.origin, now.id, args.status === 'live') : null;
+    const state = link ? ' It still has no photos; send the owner the photo upload link.' : now.status === 'live' ? ' It is on the website.' : '';
+    return {
+      purse: card(ctx, now, true),
+      already_added: true,
+      ...(change_id === null ? {} : { change_id }),
+      ...(problems.length ? { photo_problems: problems } : {}),
+      ...(link ? { photo_upload_link: link } : {}),
+      note: `This purse was added in the last ${REPEAT_MINUTES} minutes, so no second copy was made.${state} To add another purse with the same name and price on purpose, give it a slightly different name.`,
+    };
   };
   const photoPurse = async (photoId: number) => {
     const row = await ctx.db.prepare('SELECT product_id FROM photos WHERE id = ?').bind(photoId).first<{ product_id: number }>();
@@ -180,11 +219,13 @@ export function buildServer(ctx: ToolContext): McpServer {
     },
     (args) =>
       run(async () => {
+        const earlier = await justAdded(ctx.db, args.name, args.price);
+        if (earlier) return repeatAdd(earlier, args);
         const pending = await beforeChange(ctx.db, {});
         const created = await createPurse(ctx.db, { ...args, status: 'draft' });
         addedPurse(pending, created.id);
-        const result = await addPhotos(ctx.db, ctx.bucket, created.id, args.photos, false, ctx.fetcher);
-        if (result.added.length > 0) {
+        const result = await savePhotos(created.id, args.photos);
+        if ((await purse(ctx.db, created.id)).photos.length > 0) {
           const fresh = args.status === 'draft' ? created : await changePurse(ctx.db, created.id, { status: args.status });
           const change_id = await recordChange(ctx.db, 'add_purse', `Added purse "${created.name}"`, pending);
           return { purse: card(ctx, await purse(ctx.db, fresh.id), true), photo_problems: result.problems, change_id };
@@ -207,7 +248,7 @@ export function buildServer(ctx: ToolContext): McpServer {
     {
       title: 'Change a purse',
       description:
-        'Change a purse: name, price, sale price (null removes the sale), description, style, status (live, draft, hidden), sold (true marks it sold), or position (lower shows first). Only send what changes.',
+        'Change a purse: name, price, sale price (null removes the sale), description, style, status (live, draft, hidden), sold (true marks it sold), or position (lower shows first; to put a purse first, last or after another one, use move_purse instead). Only send what changes.',
       inputSchema: {
         purse_id: z.number().int(),
         name: z.string().min(2).max(120).optional(),
@@ -230,6 +271,41 @@ export function buildServer(ctx: ToolContext): McpServer {
           (c) => `Changed purse "${c.name}" (${Object.keys(changes).join(', ')})`,
         ),
       ),
+  );
+
+  server.registerTool(
+    'move_purse',
+    {
+      title: 'Move purses in the shop order',
+      description:
+        'Change where one or more purses show in the shop: first, last, right after another purse, or right before it. Several purses move together and keep their order. The other purses keep theirs. Can be undone.',
+      inputSchema: {
+        purse_ids: z.array(z.number().int()).min(1).max(200).describe('The purse or purses to move, from list_purses.'),
+        to: z.enum(['first', 'last', 'after', 'before']),
+        other_purse_id: z.number().int().optional().describe('With to:"after" or "before": the purse to put them next to.'),
+      },
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    ({ purse_ids, to, other_purse_id }) =>
+      run(async () => {
+        if ((to === 'after' || to === 'before') && other_purse_id === undefined) throw new OwnerProblem(`Say which purse to put them ${to} with other_purse_id.`);
+        const names = [...(await purseNames(ctx.db, purse_ids)).values()];
+        const other = to === 'after' || to === 'before' ? await purse(ctx.db, other_purse_id!) : null;
+        const where = other ? (to === 'after' ? { after: other.id } : { before: other.id }) : (to as 'first' | 'last');
+        const plan = planPlace(await purseOrder(ctx.db), purse_ids, where);
+        const said = other ? `${to} "${other.name}"` : to === 'first' ? 'to the front' : 'to the end';
+        const who = names.length === 1 ? `"${names[0]}"` : `${names.length} purses`;
+        const result = await tracked(
+          'move_purse',
+          { purses: [...plan.keys()] },
+          async () => {
+            await movePurse(ctx.db, plan);
+            return { moved: names, now: said, shop_order_first_12: (await listPurses(ctx.db, 'live', '', 12)).map((p) => p.name) };
+          },
+          () => `Moved ${who} ${said}`,
+        );
+        return { ...result, website: ctx.origin };
+      }),
   );
 
   server.registerTool(
@@ -355,6 +431,18 @@ export function buildServer(ctx: ToolContext): McpServer {
       annotations: { readOnlyHint: true },
     },
     ({ filter, limit }) => run(async () => (await ownerOrders(ctx.db, filter, limit)).map(orderCard)),
+  );
+
+  server.registerTool(
+    'todays_to_do',
+    {
+      title: "Today's to-do list",
+      description:
+        'What the store needs from her today, in three groups: purses to order from her supplier (paid), orders on the way (ordered), and orders ready for pickup. Each has the customer, the purses and how many days it has waited. Show it to her as a short table, oldest first, and offer to move any of them along with update_order.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () => run(async () => todayList(await ownerOrders(ctx.db, 'open', 200), new Date())),
   );
 
   server.registerTool(
@@ -568,6 +656,7 @@ async function answer(fn: () => Promise<unknown>): Promise<CallToolResult> {
     return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
   } catch (e) {
     if (e instanceof OwnerProblem || e instanceof PhotoProblem) return { isError: true, content: [{ type: 'text', text: e.message }] };
-    throw e;
+    console.error('store tool failed', e);
+    return { isError: true, content: [{ type: 'text', text: STORE_HICCUP }] };
   }
 }

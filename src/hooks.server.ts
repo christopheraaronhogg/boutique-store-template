@@ -3,7 +3,7 @@ import { SESSION_COOKIE, sessionValid } from '$lib/server/owner/sessions';
 import { loadSettings } from '$lib/server/settings';
 import { BAG_COOKIE, parseBag } from '$lib/server/bag';
 import { look } from '$lib/settings';
-import { inAdmin, needsOwner } from '$lib/adminArea';
+import { inAdmin, needsOwner, sendToSignIn } from '$lib/adminArea';
 
 export const handle: Handle = async ({ event, resolve }) => {
   const env = event.platform?.env;
@@ -14,7 +14,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   const admin = inAdmin(event.route.id, event.url.pathname);
   if (admin) event.locals.owner = await sessionValid(env.DB, event.cookies.get(SESSION_COOKIE), env.OWNER_PASSWORD);
   if (needsOwner(event.route.id, event.url.pathname) && !event.locals.owner) {
-    return new Response(null, { status: 303, headers: { Location: '/admin/sign-in', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+    return sendToSignIn(event.request, event.isDataRequest);
   }
   event.locals.settings = await loadSettings(env.DB);
   event.locals.bag = parseBag(event.cookies.get(BAG_COOKIE));

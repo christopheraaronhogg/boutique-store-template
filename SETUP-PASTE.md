@@ -78,7 +78,9 @@ Leave out every field that is still empty and every section where I didn't give 
 - Call `setup_store` with `{"store_setup": {"order_email_from": "orders@"}}` plus my domain, like `orders@myshop.com`.
 - Call `test_order_email` and ask me to check my inbox. If it says it failed, it says why; fix that and try again.
 
-Until then, new orders show in my store manager and when I ask you.
+The same addresses then get a short to-do email every morning at 7 (8 during daylight saving time, Central) (purses to order, orders on the way, orders ready for pickup), and none on a day with nothing to do.
+
+Until then, new orders show in my store manager and when I ask you "what do I need to do today?"
 
 **Step 8. Show me how to add a purse.** Ask me to send you a photo of one purse and its price. Write a name and a short description, show me, and add it when I say yes. Then give me the link to see it on my store.
 

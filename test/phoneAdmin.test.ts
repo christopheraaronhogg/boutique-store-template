@@ -98,7 +98,7 @@ describe('arranging purses from the phone', () => {
 
     const form = new FormData();
     form.set('change_id', String(change_id));
-    expect(await undoFromForm(db, form)).toMatchObject({ done: 'Undid: Moved "Arrange C".', undo_label: 'Redo' });
+    expect(await undoFromForm(db, form)).toMatchObject({ done: 'Undone: moved "Arrange C".', undo_label: 'Redo' });
     expect(await firstThree()).toEqual([a, b, c]);
 
     await movePurse(db, planMove(await purseOrder(db), c, 'top'));
@@ -119,7 +119,7 @@ describe('arranging purses from the phone', () => {
     expect((await recentChanges(db, 1))[0]).toMatchObject({ id: change_id, can_undo: true });
     const form = new FormData();
     form.set('change_id', String(change_id));
-    expect(await undoFromForm(db, form)).toMatchObject({ done: 'Undid: Moved many.' });
+    expect(await undoFromForm(db, form)).toMatchObject({ done: 'Undone: moved many.' });
     expect(ids(await purseOrder(db)).slice(0, 2)).toEqual([order[0].id, order[1].id]);
   });
 
@@ -158,11 +158,14 @@ describe('quick changes on the purse list', () => {
     const { change_id } = await tracked(db, { purses: [id] }, () => changePurse(db, id, changes), (p) => `Changed purse "${p.name}" (sold)`);
     expect((await purse(db, id)).sold_out).toBe(true);
     const undone = await undoFromForm(db, form({ change_id: String(change_id) }));
-    expect(undone).toMatchObject({ done: 'Undid: Changed purse "Quick Sold" (sold).' });
+    expect(undone).toMatchObject({ done: 'Undone: changed "Quick Sold".', undo_label: 'Redo' });
     expect((await purse(db, id)).sold_out).toBe(false);
     const redo = await undoFromForm(db, form({ change_id: String((undone as { change_id: number }).change_id) }));
-    expect(redo).toMatchObject({ done: 'Put back: Changed purse "Quick Sold" (sold).' });
+    expect(redo).toMatchObject({ done: 'Put back: changed "Quick Sold".', undo_label: 'Undo' });
     expect((await purse(db, id)).sold_out).toBe(true);
+    const again = await undoFromForm(db, form({ change_id: String((redo as { change_id: number }).change_id) }));
+    expect(again).toMatchObject({ done: 'Undone: changed "Quick Sold".', undo_label: 'Redo' });
+    expect((await purse(db, id)).sold_out).toBe(false);
   });
 
   it('explains when an undo is not possible', async () => {

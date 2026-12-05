@@ -31,6 +31,8 @@ export function asChanges(f: PurseFields): PurseChanges {
   return { ...asNew(f), sold: f.sold };
 }
 
+export const plainPhotoProblem = (message: string) => (message.includes('not a JPEG') ? 'That file isn’t a photo we can use. Try a different one.' : message);
+
 export async function readUploads(form: FormData): Promise<{ pictures: Picture[]; problems: string[] }> {
   const files = form.getAll('photos').filter((f): f is File => f instanceof File && f.size > 0);
   const problems: string[] = [];
@@ -41,7 +43,7 @@ export async function readUploads(form: FormData): Promise<{ pictures: Picture[]
       pictures.push(readPicture(new Uint8Array(await file.arrayBuffer())));
     } catch (e) {
       if (!(e instanceof PhotoProblem)) throw e;
-      problems.push(`${file.name || 'A photo'}: ${e.message}`);
+      problems.push(`${file.name || 'A photo'}: ${plainPhotoProblem(e.message)}`);
     }
   }
   return { pictures, problems };

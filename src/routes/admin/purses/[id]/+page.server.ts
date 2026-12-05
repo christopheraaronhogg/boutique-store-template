@@ -1,9 +1,25 @@
 import { error, fail } from '@sveltejs/kit';
-import { asChanges, readFields, readUploads } from '$lib/server/admin/purseForm';
+import { asChanges, readFields, readUploads, type PurseFields } from '$lib/server/admin/purseForm';
+import type { Product } from '$lib/server/catalog';
 import { tracked, undoFromForm } from '$lib/server/admin/tracked';
 import { changePurse, movePhoto, OwnerProblem, photoOrder, planMove, purse, removePhoto, storePictures, styles } from '$lib/server/owner/purses';
 import { ownerOnly } from '$lib/server/owner/sessions';
 import type { Actions, PageServerLoad } from './$types';
+
+const NOTHING = 'Nothing to save. It’s already like that.';
+const asCents = (text: string) => Math.round(Number(text.replace(/[$,\s]/g, '')) * 100);
+
+function sameAsSaved(fields: PurseFields, saved: Product): boolean {
+  return (
+    fields.name === saved.name &&
+    asCents(fields.price) === saved.price_cents &&
+    (fields.sale_price === '' ? saved.sale_price_cents === null : asCents(fields.sale_price) === saved.sale_price_cents) &&
+    fields.description.replace(/\r\n/g, '\n') === saved.description &&
+    fields.style === (saved.category_slug ?? '') &&
+    fields.status === saved.status &&
+    fields.sold === Boolean(saved.sold_out)
+  );
+}
 
 function purseId(raw: string): number {
   const id = Number(raw);
@@ -35,6 +51,7 @@ export const actions: Actions = {
     const uploads = await readUploads(form);
     if (uploads.problems.length) return fail(422, { fields, problems: uploads.problems });
     try {
+      if (uploads.pictures.length === 0 && sameAsSaved(fields, await purse(locals.db, id))) return { done: NOTHING, change_id: null };
       const { change_id } = await tracked(
         locals.db,
         { purses: [id] },
@@ -44,9 +61,25 @@ export const actions: Actions = {
         },
         () => `Changed purse "${fields.name}"${uploads.pictures.length ? ` and added ${uploads.pictures.length} photo${uploads.pictures.length === 1 ? '' : 's'}` : ''}`,
       );
-      return { done: 'Saved.', change_id };
+      return { done: change_id === null ? NOTHING : 'Saved.', change_id };
     } catch (e) {
       if (e instanceof OwnerProblem) return fail(422, { fields, problems: [e.message] });
+      throw e;
+    }
+  },
+  addPhotos: async ({ locals, params, request, platform }) => {
+    ownerOnly(locals);
+    const id = purseId(params.id);
+    const uploads = await readUploads(await request.formData());
+    if (uploads.problems.length) return fail(422, { problems: uploads.problems });
+    if (uploads.pictures.length === 0) return fail(422, { problems: ['Pick a photo first.'] });
+    try {
+      const { name } = await purse(locals.db, id);
+      const n = uploads.pictures.length;
+      const { change_id } = await tracked(locals.db, { purses: [id] }, () => storePictures(locals.db, platform!.env.PHOTOS, id, uploads.pictures), () => `Added ${n} photo${n === 1 ? '' : 's'} to "${name}"`);
+      return { done: n === 1 ? 'Photo added.' : `${n} photos added.`, change_id };
+    } catch (e) {
+      if (e instanceof OwnerProblem) return fail(422, { problems: [e.message] });
       throw e;
     }
   },
