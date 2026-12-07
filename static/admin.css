@@ -162,3 +162,6 @@ html:has(.savebar){scroll-padding-bottom:96px}
   .two,.editrows li{grid-template-columns:1fr}
   .editrows li .sbtn{grid-column:1}
 }
+.ding{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:12px 14px;margin:0 0 14px;border:1px solid var(--line);border-radius:12px;background:var(--blush)}
+.ding p{margin:0}
+.ding .new{font-weight:600}

@@ -1,5 +1,9 @@
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
   import { enhance } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
+  import { playDing } from '$lib/ding';
+  import { knownNumbers, newPaidOrders } from '$lib/newOrders';
   import { keep } from '$lib/adminForms';
   import Toast from '$lib/components/admin/Toast.svelte';
   import { shortDay } from '$lib/dates';
@@ -25,12 +29,84 @@
   };
   const button: Partial<Record<OrderStatus, string>> = { ordered: 'I ordered it', ready: 'It’s here, ready', picked_up: 'Picked up' };
   const here = $derived(`/admin?show=${data.show}`);
+
+  let audio: AudioContext | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let seen = new Set<string>();
+  let dingOn = $state(false);
+  let soundBlocked = $state(false);
+  let arrived = $state<string[]>([]);
+
+  async function ding() {
+    if (audio) soundBlocked = !(await playDing(audio));
+  }
+
+  let round = 0;
+
+  function poll(mine: number) {
+    timer = setTimeout(async () => {
+      try {
+        await invalidateAll();
+      } finally {
+        if (dingOn && mine === round) poll(mine);
+      }
+    }, 30000);
+  }
+
+  function onVisible() {
+    if (document.visibilityState === 'visible' && audio && audio.state !== 'running') audio.resume().then(() => (soundBlocked = audio?.state !== 'running'), () => (soundBlocked = true));
+  }
+
+  async function startDing() {
+    audio ??= new AudioContext();
+    seen = knownNumbers(data.dingOrders);
+    dingOn = true;
+    document.addEventListener('visibilitychange', onVisible);
+    poll(++round);
+    await ding();
+  }
+
+  function stopDing() {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    round++;
+    dingOn = false;
+    arrived = [];
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+  }
+
+  $effect(() => {
+    if (!dingOn) return;
+    const orders = data.dingOrders;
+    const fresh = newPaidOrders(seen, orders);
+    for (const n of knownNumbers(orders)) seen.add(n);
+    if (fresh.length === 0) return;
+    untrack(() => (arrived = [...arrived, ...fresh]));
+    ding();
+  });
+
+  onDestroy(() => {
+    stopDing();
+    audio?.close();
+  });
 </script>
 
 <h1>Orders</h1>
 <nav class="tabs" aria-label="Which orders">
   {#each tabs as [key, name]}<a href="/admin?show={key}" aria-current={data.show === key ? 'true' : 'false'}>{name}</a>{/each}
 </nav>
+{#if data.show === 'open' || dingOn}
+  <div class="ding" role="status">
+    {#if dingOn}
+      <p><b>Ding is on.</b> Keep this page open and your sound up. It checks for new orders every 30 seconds.</p>
+      {#if soundBlocked}<p class="new">Sound is paused. <button class="sbtn" type="button" onclick={ding}>Tap to turn the sound back on</button></p>{/if}
+      {#if arrived.length}<p class="new">New order{arrived.length > 1 ? 's' : ''}: {arrived.join(', ')}</p>{/if}
+      <button class="sbtn" type="button" onclick={stopDing}>Turn off the ding</button>
+    {:else}
+      <button class="sbtn hot" type="button" onclick={startDing}>Ding me when an order comes in</button>
+    {/if}
+  </div>
+{/if}
 {#if data.mailOff}<p class="help" role="note">Order emails aren’t turned on yet. Your orders still show here.</p>{/if}
 
 {#snippet row(o: (typeof data.orders)[number])}

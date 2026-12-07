@@ -17,10 +17,12 @@ export const load: PageServerLoad = async ({ locals, url, platform }) => {
   const show = (TABS as readonly string[]).includes(asked ?? '') ? (asked as (typeof TABS)[number]) : 'open';
   const muse = { url: `${publicOrigin(platform!.env)}/mcp`, examples: CHANGE_GUIDE.map((g) => g.she_says) };
   const orders = await ownerOrders(locals.db, show, 100);
+  const openOrders = show === 'open' ? orders : await ownerOrders(locals.db, 'open', 100);
+  const dingOrders = openOrders.map((o) => ({ number: o.number, status: o.status }));
   const today = show === 'open' ? todayList(orders, new Date()) : null;
   const waiting: Record<string, string> = {};
   if (today) for (const { step } of TODAY_STEPS) for (const o of today[step]) waiting[o.number] = waitingText(step, o.days);
-  return { show, orders, today: today ? { summary: today.summary, steps: TODAY_STEPS.map(({ step, status, heading }) => ({ status, heading, numbers: today[step].map((o) => o.number) })) } : null, waiting, muse, mailOff: orderEmailsOff(platform!.env, locals.settings) !== null };
+  return { show, orders, today: today ? { summary: today.summary, steps: TODAY_STEPS.map(({ step, status, heading }) => ({ status, heading, numbers: today[step].map((o) => o.number) })) } : null, waiting, dingOrders, muse, mailOff: orderEmailsOff(platform!.env, locals.settings) !== null };
 };
 
 export const actions: Actions = {
