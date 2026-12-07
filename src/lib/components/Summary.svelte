@@ -3,7 +3,7 @@
   import { photoSrc } from '$lib/photos';
 
   type Line = { name: string; photo: string | null; qty: number; line: number };
-  let { lines, total, resizing }: { lines: Line[]; total: number; resizing: boolean } = $props();
+  let { lines, total, resizing, shipping = null }: { lines: Line[]; total: number; resizing: boolean; shipping?: number | null } = $props();
 </script>
 
 <div class="panel">
@@ -17,6 +17,10 @@
       </li>
     {/each}
   </ul>
-  <div class="sumrow"><span>Store pickup</span><span>Free</span></div>
-  <div class="sumrow total"><span>Total</span><span>{money(total)}</span></div>
+  {#if shipping === null}
+    <div class="sumrow"><span>Store pickup</span><span>Free</span></div>
+  {:else}
+    <div class="sumrow"><span>Shipping</span><span>{shipping > 0 ? money(shipping) : 'Free'}</span></div>
+  {/if}
+  <div class="sumrow total"><span>Total</span><span>{money(total + (shipping ?? 0))}</span></div>
 </div>

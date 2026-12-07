@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { fullAddress, leadTime, telHref } from '$lib/settings';
+  import { fullAddress, leadTime, pickupOffered, shippingOffered, telHref } from '$lib/settings';
+  import { money } from '$lib/money';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
@@ -34,7 +35,15 @@
     {/if}
     <div class="panel policy">
       <h3>Getting your order</h3>
-      <p><b>Store pickup, free.</b> Pick it up at {fullAddress(s)}. We email you when it is ready.{s.fulfillment.pickup_instructions ? ` ${s.fulfillment.pickup_instructions}` : ''}</p>
+      {#if pickupOffered(s)}
+        <p><b>Store pickup, free.</b> Pick it up at {fullAddress(s)}. We email you when it is ready.{s.fulfillment.pickup_instructions ? ` ${s.fulfillment.pickup_instructions}` : ''}</p>
+      {/if}
+      {#if shippingOffered(s)}
+        <p>
+          <b>Shipping, {money(Math.round(s.fulfillment.shipping_price * 100))} per order{s.fulfillment.free_shipping_over > 0 ? `, free on orders of ${money(Math.round(s.fulfillment.free_shipping_over * 100))} or more` : ''}.</b>
+          Pick shipping at checkout and we ship it to your address when it is ready.{s.fulfillment.shipping_note ? ` ${s.fulfillment.shipping_note}` : ''}
+        </p>
+      {/if}
     </div>
     <div class="panel policy">
       <h3>Paying</h3>

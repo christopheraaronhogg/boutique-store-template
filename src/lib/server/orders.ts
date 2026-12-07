@@ -24,6 +24,9 @@ export type Order = {
   provider_order_id: string | null;
   provider_pay_url: string | null;
   refunded_cents: number;
+  ship: boolean;
+  shipping_cents: number;
+  ship_address: string;
   items: OrderItem[];
 };
 
@@ -31,7 +34,25 @@ export type OrderItem = { name: string; photo_key: string | null; unit_price_cen
 
 export type Customer = { customer_name: string; email: string; phone: string; customer_note: string };
 
-export type CustomerErrors = Partial<Record<keyof Customer, string>>;
+export type CustomerErrors = Partial<Record<keyof Customer | 'ship_address', string>>;
+
+export type Delivery = { ship: boolean; ship_address: string; shipping_cents: number };
+
+export type ShipFields = { ship_line1: string; ship_line2: string; ship_city: string; ship_state: string; ship_zip: string };
+
+export function validateShipping(form: Record<string, unknown>): { fields: ShipFields; address: string; problem: string | null } {
+  const text = (k: string, max: number) => String(form[k] ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const fields: ShipFields = {
+    ship_line1: text('ship_line1', 120),
+    ship_line2: text('ship_line2', 120),
+    ship_city: text('ship_city', 80),
+    ship_state: text('ship_state', 40).toUpperCase(),
+    ship_zip: text('ship_zip', 10),
+  };
+  const ok = fields.ship_line1.length >= 3 && fields.ship_city.length >= 2 && /^[A-Z]{2}$/.test(fields.ship_state) && /^\d{5}(-\d{4})?$/.test(fields.ship_zip);
+  const address = [fields.ship_line1, fields.ship_line2, `${fields.ship_city}, ${fields.ship_state} ${fields.ship_zip}`].filter(Boolean).join('\n');
+  return { fields, address, problem: ok ? null : 'Please enter the full shipping address: street, city, 2-letter state and ZIP code.' };
+}
 
 export function validateCustomer(form: Record<string, unknown>): { customer: Customer; errors: CustomerErrors } {
   const text = (k: string, max: number) => String(form[k] ?? '').trim().slice(0, max);
@@ -54,16 +75,26 @@ function randomKey(): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function createOrder(db: D1Database, s: Settings, lines: BagLine[], customer: Customer, driver: string, isTest: boolean): Promise<Order> {
+export async function createOrder(
+  db: D1Database,
+  s: Settings,
+  lines: BagLine[],
+  customer: Customer,
+  driver: string,
+  isTest: boolean,
+  delivery: Delivery = { ship: false, ship_address: '', shipping_cents: 0 },
+): Promise<Order> {
   if (lines.length === 0) throw new Error('The bag is empty.');
-  const total = subtotal(lines);
+  const items = subtotal(lines);
+  const shipping = delivery.ship ? Math.max(0, delivery.shipping_cents) : 0;
+  const total = items + shipping;
   const accessKey = randomKey();
   const created = await db
     .prepare(
-      `INSERT INTO orders (access_key, customer_name, email, phone, customer_note, subtotal_cents, total_cents, payment_driver, is_test)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO orders (access_key, customer_name, email, phone, customer_note, subtotal_cents, total_cents, payment_driver, is_test, ship, shipping_cents, ship_address)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
-    .bind(accessKey, customer.customer_name, customer.email, customer.phone, customer.customer_note, total, total, driver, isTest ? 1 : 0)
+    .bind(accessKey, customer.customer_name, customer.email, customer.phone, customer.customer_note, items, total, driver, isTest ? 1 : 0, delivery.ship ? 1 : 0, shipping, delivery.ship ? delivery.ship_address : '')
     .first<{ id: number }>();
   if (!created) throw new Error('The order could not be saved.');
   const number = `${s.store.order_prefix}${1000 + created.id}`;
@@ -91,14 +122,14 @@ export async function findOrderById(db: D1Database, id: number): Promise<Order |
   return row ? withItems(db, row) : null;
 }
 
-type OrderRow = Omit<Order, 'items' | 'is_test'> & { is_test: number };
+type OrderRow = Omit<Order, 'items' | 'is_test' | 'ship'> & { is_test: number; ship: number };
 
 async function withItems(db: D1Database, row: OrderRow): Promise<Order> {
   const { results } = await db
     .prepare('SELECT name, photo_key, unit_price_cents, quantity, line_total_cents FROM order_items WHERE order_id = ? ORDER BY id')
     .bind(row.id)
     .all<OrderItem>();
-  return { ...row, is_test: row.is_test === 1, items: results };
+  return { ...row, is_test: row.is_test === 1, ship: row.ship === 1, items: results };
 }
 
 export async function setPaymentLink(db: D1Database, order: Order, providerOrderId: string, payUrl: string): Promise<Order> {
@@ -131,7 +162,10 @@ export function isPaid(o: Pick<Order, 'status'>): boolean {
   return o.status !== 'pending_payment' && o.status !== 'cancelled';
 }
 
-export function shopperStatus(o: Pick<Order, 'status'>): string {
+export function shopperStatus(o: Pick<Order, 'status'> & { ship?: boolean }): string {
+  if (o.ship && o.status === 'ready') return 'Getting it ready to ship.';
+  if (o.ship && o.status === 'picked_up') return 'Shipped';
+  if (o.ship && o.status === 'ordered') return 'Ordered. It’s on its way to your door soon.';
   return {
     pending_payment: 'Waiting for payment',
     paid: 'Paid. We’re ordering it for you.',
@@ -160,7 +194,7 @@ export async function ownerOrders(db: D1Database, filter: OwnerOrderFilter = 'op
     filter === 'open' ? "WHERE status IN ('paid', 'ordered', 'ready')" : filter === 'all' ? '' : 'WHERE status = ?';
   const stmt = db.prepare(`SELECT * FROM orders ${where} ORDER BY id DESC LIMIT ?`);
   const bound = filter === 'open' || filter === 'all' ? stmt.bind(Math.min(Math.max(limit, 1), 200)) : stmt.bind(filter, Math.min(Math.max(limit, 1), 200));
-  const { results } = await bound.all<Omit<Order, 'items' | 'is_test'> & { is_test: number }>();
+  const { results } = await bound.all<OrderRow>();
   if (results.length === 0) return [];
   const { results: items } = await db
     .prepare(`SELECT order_id, name, photo_key, unit_price_cents, quantity, line_total_cents FROM order_items WHERE order_id IN (${results.map(() => '?').join(',')}) ORDER BY id`)
@@ -169,6 +203,7 @@ export async function ownerOrders(db: D1Database, filter: OwnerOrderFilter = 'op
   return results.map((r) => ({
     ...r,
     is_test: r.is_test === 1,
+    ship: r.ship === 1,
     items: items.filter((i) => i.order_id === r.id).map(({ order_id: _, ...i }) => i),
   }));
 }

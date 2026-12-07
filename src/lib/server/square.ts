@@ -51,7 +51,10 @@ export async function createPaymentLink(env: SquareEnv, order: Order, returnUrl:
       order: {
         location_id: env.SQUARE_LOCATION_ID?.trim(),
         reference_id: order.number,
-        line_items: order.items.map((i) => ({ name: i.name.slice(0, 500), quantity: String(i.quantity), base_price_money: money(i.unit_price_cents) })),
+        line_items: [
+          ...order.items.map((i) => ({ name: i.name.slice(0, 500), quantity: String(i.quantity), base_price_money: money(i.unit_price_cents) })),
+          ...(order.ship && order.shipping_cents > 0 ? [{ name: 'Shipping', quantity: '1', base_price_money: money(order.shipping_cents) }] : []),
+        ],
         metadata: { store_order: order.number },
       },
       checkout_options: { redirect_url: returnUrl, ask_for_shipping_address: false },

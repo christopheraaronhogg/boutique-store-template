@@ -40,6 +40,8 @@ const SWITCHES: Record<string, [string, string]> = {
   'banner.enabled': ['Banner turned on', 'Banner turned off'],
   'catalog.made_to_order': ['Purses are ordered for each customer', 'Purses are in stock'],
   'catalog.show_sold': ['Sold purses stay on the site', 'Sold purses come off the site'],
+  'fulfillment.shipping_on': ['Shipping turned on', 'Shipping turned off'],
+  'fulfillment.pickup_on': ['Store pickup turned on', 'Store pickup turned off'],
 };
 
 const QUIET: Record<string, string> = {
@@ -48,6 +50,7 @@ const QUIET: Record<string, string> = {
   'about.story': 'Your story changed',
   'home.hero_text': 'Line under the headline changed',
   'fulfillment.pickup_instructions': 'Pickup instructions changed',
+  'fulfillment.shipping_note': 'Shipping note changed',
   'policies.returns': 'Return policy changed',
 };
 
