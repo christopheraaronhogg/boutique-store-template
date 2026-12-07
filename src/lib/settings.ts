@@ -104,3 +104,18 @@ export function upcomingClosures(s: Settings, today: string): (Closure & { label
       label: new Date(`${c.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }),
     }));
 }
+
+export function shippingOffered(s: Settings): boolean {
+  return s.fulfillment.shipping_on === true && typeof s.fulfillment.shipping_price === 'number' && s.fulfillment.shipping_price > 0;
+}
+
+export function pickupOffered(s: Settings): boolean {
+  return s.fulfillment.pickup_on !== false || !shippingOffered(s);
+}
+
+export function shippingCents(s: Settings, subtotalCents: number): number | null {
+  if (!shippingOffered(s)) return null;
+  const freeOver = Math.round((s.fulfillment.free_shipping_over || 0) * 100);
+  if (freeOver > 0 && subtotalCents >= freeOver) return 0;
+  return Math.round(s.fulfillment.shipping_price * 100);
+}

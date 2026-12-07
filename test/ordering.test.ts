@@ -115,7 +115,7 @@ describe('store settings on the store manager page', () => {
     expect(s.about).toMatchObject({ lead: 'Owned by Pam.', story: 'I opened the shop in 2019.', story_is_sample: false });
 
     await run(storeActions.contact, [['phone', '(870) 555-0199'], ['address_line1', '2111 Race Street'], ['address_line2', 'Suite 4'], ['city', 'Jonesboro'], ['state', 'AR'], ['zip', '72401'], ['address_note', ''], ['facebook_url', '']]);
-    await run(storeActions.pickup, [['made_to_order', 'on'], ['lead_time', '2–3 weeks'], ['pickup_instructions', 'Come by the shop.'], ['returns', 'All sales final.']]);
+    await run(storeActions.pickup, [['made_to_order', 'on'], ['pickup_on', 'on'], ['lead_time', '2–3 weeks'], ['pickup_instructions', 'Come by the shop.'], ['returns', 'All sales final.']]);
     s = await loadSettings(db);
     expect(s.store.phone).toBe('(870) 555-0199');
     expect(s.fulfillment.pickup_instructions).toBe('Come by the shop.');

@@ -127,7 +127,12 @@
     ],
     "closures": [],
     "fulfillment": {
-      "pickup_instructions": ""
+      "pickup_instructions": "",
+      "pickup_on": true,
+      "shipping_on": false,
+      "shipping_price": 0,
+      "free_shipping_over": 0,
+      "shipping_note": ""
     },
     "policies": {
       "returns": ""

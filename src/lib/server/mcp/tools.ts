@@ -48,6 +48,7 @@ export const CHANGE_GUIDE: { she_says: string; do: string }[] = [
   { she_says: 'Change my story / the About section', do: 'update_store_settings section:"about" changes:{story:"<her words>"} (only words she gave you)' },
   { she_says: 'Change the words at the top of the home page', do: 'update_store_settings section:"home" changes:{hero_title, hero_script, hero_text}' },
   { she_says: 'New phone number, address or Facebook link', do: 'update_store_settings section:"store"' },
+  { she_says: 'Turn on shipping for $9.95 / free shipping over $150 / turn off shipping', do: 'update_store_settings section:"fulfillment" {shipping_on:true, shipping_price:9.95} or {free_shipping_over:150} or {shipping_on:false}; store pickup on/off is {pickup_on:true/false} (pickup and shipping cannot both be off) (dollars; a price is needed before shipping can be on; one flat price per order)' },
   { she_says: 'Pickup instructions / return policy', do: 'update_store_settings section:"fulfillment" {pickup_instructions} or section:"policies" {returns}' },
   { she_says: 'How long special orders take / hide sold purses', do: 'update_store_settings section:"catalog" {lead_time, show_sold}' },
   { she_says: 'Change the colors or the script font', do: 'update_store_settings section:"theme" changes:{hot:"#e0177c", font_script:"Allura"} (colors are #rrggbb)' },
@@ -62,7 +63,7 @@ export const CHANGE_GUIDE: { she_says: string; do: string }[] = [
 
 const GUIDE_TEXT = CHANGE_GUIDE.map((g) => `- "${g.she_says}" → ${g.do}`).join('\n');
 
-export const SERVER_INSTRUCTIONS = `This connector runs the owner's online purse store (made-to-order purses, store pickup only). Everything she asks to change on her website is a tool call here, and it shows on the site right away: no code, no deploy.
+export const SERVER_INSTRUCTIONS = `This connector runs the owner's online purse store (made-to-order purses, store pickup, plus flat-rate shipping when she turns it on). Everything she asks to change on her website is a tool call here, and it shows on the site right away: no code, no deploy.
 If you're not sure how to do something, call what_can_i_change first: it lists every kind of change with the exact field names and the store's current values.
 
 What she says → what to call:
@@ -70,7 +71,7 @@ ${GUIDE_TEXT}
 
 Adding a purse: from her photos, suggest a short name and a warm two-paragraph description, pick the style from store_summary, and use the price she gave. Unless she already said to post it, show her the name, price and description in one message and ask before calling add_purse. Send one photo with add_purse and the rest with add_photos, one per call. If a photo is more than about 2 MB, or she has several, give her the photo upload link (photo_upload_link) instead: the store handles big photos best that way. A call over 24 MB is refused. If you can't pass photos, call add_purse without them: the purse waits as a draft, and the link it returns lets her pick the photos on her phone, which puts it on the site. If add_purse times out or fails, calling it again with the same name and price is safe: it returns the purse already saved, adds any photos it is missing, and never makes a second copy.
 Prices are in US dollars. "sold" marks a one-of-a-kind purse as sold; "hidden" takes it off the site. Sample purses are placeholders; offer to remove them with remove_sample_purses once she has her own.
-Orders: move an order to "ordered" when she orders it from her supplier, "ready" when it arrives, and "picked_up" when the customer has it. Only cancel an order when she asks to.
+Orders: move an order to "ordered" when she orders it from her supplier, "ready" when it arrives, and "picked_up" when the customer has it. For an order marked ship (it has a ship_address), she orders it from her supplier shipped straight to that address: give her the address, move it to "ordered" when she orders it, then "picked_up" when it has shipped (skip "ready"). Never mention suppliers to shoppers. Only cancel an order when she asks to.
 Undo: every change to purses, photos and store settings is saved in a history. When she says "undo that", "put it back" or "I liked it better before", call undo_change: with no id it undoes her most recent change, and you can undo again to step further back. To undo something older, call recent_changes and pass its change_id. Undoing an undo puts the change back. If undo_change says something was changed again since, tell her in plain words and undo the later change first. Order changes and emails to customers can't be undone. Changes to the website's code are not in this history; whoever set up her store rolls those back.
 After a change, give her the website link so she can see it. If something she wants isn't in this list (a new kind of page or a different layout), tell her it's not something you can change yet and that whoever set up her store can add it.`;
 
@@ -466,7 +467,7 @@ export function buildServer(ctx: ToolContext): McpServer {
     {
       title: 'Move an order along',
       description:
-        'Change an order\'s status: "ordered" (ordered from the supplier), "ready" (in the store for pickup), or "picked_up" (the customer has it).',
+        'Change an order\'s status: "ordered" (ordered from the supplier), "ready" (in the store for pickup), or "picked_up" (the customer has it, or for a shipped order, she shipped it).',
       inputSchema: {
         number: z.string().min(3).max(30),
         status: z.enum(['ordered', 'ready', 'picked_up']),
@@ -491,7 +492,7 @@ export function buildServer(ctx: ToolContext): McpServer {
     'get_store_settings',
     {
       title: 'Store settings',
-      description: `Everything on the website she can change in words, with current values: ${EDITABLE_SECTIONS.join(', ')}. Store is name, address, phone and links; home is the words at the top of the home page; about is her Meet section; banner is the announcement bar; hours are her open hours; closures are days the shop is closed; fulfillment is pickup instructions; policies is the return policy; catalog is lead time and showing sold purses.`,
+      description: `Everything on the website she can change in words, with current values: ${EDITABLE_SECTIONS.join(', ')}. Store is name, address, phone and links; home is the words at the top of the home page; about is her Meet section; banner is the announcement bar; hours are her open hours; closures are days the shop is closed; fulfillment is pickup instructions, pickup_on, and shipping (shipping_on, shipping_price, free_shipping_over in dollars, shipping_note); policies is the return policy; catalog is lead time and showing sold purses.`,
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -642,6 +643,9 @@ function orderCard(o: Order) {
     test_order: o.is_test,
     customer: { name: o.customer_name, email: o.email, phone: o.phone, note: o.customer_note || null },
     items: o.items.map((i) => ({ name: i.name, quantity: i.quantity, line_total: moneyShort(i.line_total_cents) })),
+    delivery: o.ship ? 'ship' : 'pickup',
+    ship_address: o.ship ? o.ship_address : null,
+    shipping: o.ship ? moneyShort(o.shipping_cents) : null,
     total: moneyShort(o.total_cents),
     placed: o.created_at,
     paid: o.paid_at,

@@ -100,7 +100,19 @@ function mergeObject(section: string, current: Record<string, unknown>, changes:
   if (section === 'banner' && 'headline' in changes) next.is_sample = false;
   if (section === 'banner' && 'text' in changes) next.is_sample = false;
   if (section === 'about' && 'story' in changes) next.story_is_sample = false;
+  if (section === 'fulfillment') checkShipping(next);
   return next;
+}
+
+function checkShipping(f: Record<string, unknown>): void {
+  const price = f.shipping_price;
+  const freeOver = f.free_shipping_over;
+  if (typeof price !== 'number' || price < 0 || price > 100) throw new OwnerProblem('shipping_price should be a dollar amount from 0 to 100, like 9.95.');
+  if (typeof freeOver !== 'number' || freeOver < 0 || freeOver > 10000) throw new OwnerProblem('free_shipping_over should be a dollar amount, like 150, or 0 for no free shipping.');
+  if (f.shipping_on === true && price <= 0) throw new OwnerProblem('Set a shipping price before turning shipping on.');
+  if (f.pickup_on === false && f.shipping_on !== true) throw new OwnerProblem('Pickup and shipping can’t both be off, or nobody could order. Turn shipping on (with a price) before turning pickup off.');
+  f.shipping_price = Math.round(price * 100) / 100;
+  f.free_shipping_over = Math.round(freeOver * 100) / 100;
 }
 
 function cleanValue(key: string, was: unknown, value: unknown): unknown {

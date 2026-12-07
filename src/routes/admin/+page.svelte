@@ -28,6 +28,12 @@
     cancelled: 'Cancelled',
   };
   const button: Partial<Record<OrderStatus, string>> = { ordered: 'I ordered it', ready: 'It’s here, ready', picked_up: 'Picked up' };
+  const shipLabel: Partial<Record<OrderStatus, string>> = { paid: 'Paid, order it to ship', ordered: 'Ordered, shipping', ready: 'Here, ship it', picked_up: 'Shipped' };
+  const shipButton: Partial<Record<OrderStatus, string>> = { ordered: 'I ordered it (shipping to them)', ready: 'It’s here, ship it', picked_up: 'It shipped' };
+  const steps = (o: { ship: boolean; status: OrderStatus }) => nextStatuses(o.status).filter((s) => s !== 'cancelled' && !(o.ship && s === 'ready'));
+  async function copyAddress(o: { customer_name: string; ship_address: string }) {
+    await navigator.clipboard?.writeText(`${o.customer_name}\n${o.ship_address}`);
+  }
   const here = $derived(`/admin?show=${data.show}`);
 
   let audio: AudioContext | null = null;
@@ -113,19 +119,23 @@
   <li>
     <div class="grow">
       <div class="namerow">
-        <span class="title">{o.number}</span><span class="pill {o.status}">{label[o.status]}</span>{#if o.is_test}<span class="pill">Test</span>{/if}{#if o.refunded_cents > 0}<span class="pill">Refunded {money(o.refunded_cents)}</span>{/if}
+        <span class="title">{o.number}</span><span class="pill {o.status}">{(o.ship && shipLabel[o.status]) || label[o.status]}</span>{#if o.ship}<span class="pill">Ship</span>{/if}{#if o.is_test}<span class="pill">Test</span>{/if}{#if o.refunded_cents > 0}<span class="pill">Refunded {money(o.refunded_cents)}</span>{/if}
       </div>
       <div class="meta">
         {#each o.items as item, i}{i ? ', ' : ''}{item.name}{item.quantity > 1 ? ` × ${item.quantity}` : ''}{/each} · <b>{money(o.total_cents)}</b> · {data.waiting[o.number] ?? shortDay(o.created_at)}
       </div>
       <div class="meta">{o.customer_name}</div>
+      {#if o.ship}
+        <div class="meta shipto" style="white-space:pre-line"><b>Ship to:</b>{'\n'}{o.customer_name}{'\n'}{o.ship_address}{o.shipping_cents > 0 ? `\nShipping paid: ${money(o.shipping_cents)}` : '\nFree shipping'}</div>
+        <button class="sbtn" type="button" onclick={() => copyAddress(o)}>Copy ship-to address</button>
+      {/if}
       {#if o.customer_note}<div class="meta">Note: {o.customer_note}</div>{/if}
       {#if o.cancel_reason}<div class="meta">{o.cancel_reason === 'Cancelled by the store.' ? 'Cancelled by you.' : `Cancelled: ${o.cancel_reason}`}</div>{/if}
       <div class="acts">
-        {#each nextStatuses(o.status).filter((s) => s !== 'cancelled') as to, i (to)}
+        {#each steps(o) as to, i (to)}
           <form method="post" action="?/move" use:enhance={keep}>
             <input type="hidden" name="number" value={o.number} /><input type="hidden" name="to" value={to} />
-            <button class="sbtn" class:hot={i === 0} type="submit">{button[to]}</button>
+            <button class="sbtn" class:hot={i === 0} type="submit">{(o.ship && shipButton[to]) || button[to]}</button>
           </form>
         {/each}
         <a class="sbtn" href="tel:{o.phone.replace(/[^\d+]/g, '')}">Call {o.phone}</a>

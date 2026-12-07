@@ -36,7 +36,8 @@ export const actions: Actions = {
       const from = (await ownerOrder(locals.db, number))?.status;
       const order = await moveOrder(locals.db, number, to, '');
       const undo = from && BACK_TO.includes(from) ? { action: '?/moveBack', fields: { number: order.number, from, to } } : undefined;
-      return { done: `${order.number}: ${SAID[to]}.`, undo };
+      const said = order.ship && to === 'picked_up' ? 'marked shipped' : order.ship && to === 'ordered' ? 'marked ordered, shipping to the customer' : order.ship && to === 'ready' ? 'marked here, ready to ship' : SAID[to];
+      return { done: `${order.number}: ${said}.`, undo };
     } catch (e) {
       return fail(409, { problem: (e as Error).message });
     }

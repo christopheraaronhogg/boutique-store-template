@@ -15,6 +15,12 @@
     ready: 'Ready for pickup',
     picked_up: 'Picked up',
   };
+  const shipLabel: Record<string, string> = {
+    paid: 'Paid. We’re ordering it for you.',
+    ordered: 'Ordered. It’s on its way to your door soon.',
+    ready: 'Getting it ready to ship.',
+    picked_up: 'Shipped',
+  };
 </script>
 
 <svelte:head>
@@ -30,7 +36,7 @@
         <h2>Thank <span class="script pk">you!</span></h2>
         <p>Your order <b>{o.number}</b> is in. We'll email you at {o.email}.</p>
         {#if o.is_test}<p class="notice">This was a <b>test</b> order. No money was taken.</p>{/if}
-        <p><b>Status:</b> {statusLabel[o.status]}</p>
+        <p><b>Status:</b> {(o.ship ? shipLabel : statusLabel)[o.status]}</p>
         {#if o.refunded_cents > 0}<p class="notice">Refunded: <b>{money(o.refunded_cents)}</b></p>{/if}
       {:else if o.status === 'cancelled'}
         <h2>Order <span class="script pk">cancelled</span></h2>
@@ -50,8 +56,18 @@
           </li>
         {/each}
       </ul>
+      {#if o.ship}<div class="sumrow"><span>Shipping</span><span>{o.shipping_cents > 0 ? money(o.shipping_cents) : 'Free'}</span></div>{/if}
       <div class="sumrow total"><span>Total</span><span>{money(o.total_cents)}</span></div>
-      {#if paid}
+      {#if paid && o.ship}
+        <div style="text-align:left;margin-top:16px">
+          <p>
+            <b>What's next:</b>
+            {#if s.catalog.made_to_order}Ordered just for you{lead ? `, ships in about ${lead}` : ''}.{/if} We'll ship it to your door:
+          </p>
+          <p style="white-space:pre-line">{o.customer_name}{'\n'}{o.ship_address}</p>
+          {#if s.fulfillment.shipping_note}<p>{s.fulfillment.shipping_note}</p>{/if}
+        </div>
+      {:else if paid}
         <div style="text-align:left;margin-top:16px">
           <p>
             <b>What's next:</b>

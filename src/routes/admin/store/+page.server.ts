@@ -33,7 +33,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     about: { enabled: s.about.enabled, lead: s.about.lead, quote: s.about.quote, story: s.about.story, story_is_sample: s.about.story_is_sample },
     home: { hero_title: s.home.hero_title, hero_script: s.home.hero_script, hero_text: s.home.hero_text },
     contact: pick(s.store, CONTACT_KEYS),
-    pickup: { pickup_instructions: s.fulfillment.pickup_instructions, returns: s.policies.returns, made_to_order: s.catalog.made_to_order, lead_time: s.catalog.lead_time, show_sold: s.catalog.show_sold },
+    pickup: { pickup_instructions: s.fulfillment.pickup_instructions, shipping_on: s.fulfillment.shipping_on, pickup_on: s.fulfillment.pickup_on !== false, shipping_price: s.fulfillment.shipping_price ? String(s.fulfillment.shipping_price) : '', free_shipping_over: s.fulfillment.free_shipping_over ? String(s.fulfillment.free_shipping_over) : '', shipping_note: s.fulfillment.shipping_note, returns: s.policies.returns, made_to_order: s.catalog.made_to_order, lead_time: s.catalog.lead_time, show_sold: s.catalog.show_sold },
   };
 };
 
@@ -207,11 +207,15 @@ export const actions: Actions = {
   pickup: async ({ locals, request }) => {
     ownerOnly(locals);
     const f = await request.formData();
-    const t = texts(f, ['pickup_instructions', 'returns', 'lead_time'] as const);
-    const pickup = { ...t, made_to_order: f.get('made_to_order') === 'on', show_sold: f.get('show_sold') === 'on' };
+    const t = texts(f, ['pickup_instructions', 'returns', 'lead_time', 'shipping_price', 'free_shipping_over', 'shipping_note'] as const);
+    const pickup = { ...t, made_to_order: f.get('made_to_order') === 'on', show_sold: f.get('show_sold') === 'on', shipping_on: f.get('shipping_on') === 'on', pickup_on: f.get('pickup_on') === 'on' };
+    const dollars = (text: string) => (text === '' ? 0 : Number(text.replace(/[$,\s]/g, '')));
+    const price = dollars(t.shipping_price);
+    const freeOver = dollars(t.free_shipping_over);
+    if (!Number.isFinite(price) || !Number.isFinite(freeOver)) return fail(422, { problem: 'Type the shipping amounts as dollars, like 9.95.', pickup });
     return settled(
-      await saveSections(locals.db, 'pickup and returns', [
-        ['fulfillment', { pickup_instructions: t.pickup_instructions }],
+      await saveSections(locals.db, 'pickup, shipping and returns', [
+        ['fulfillment', { pickup_instructions: t.pickup_instructions, pickup_on: pickup.pickup_on, shipping_on: pickup.shipping_on, shipping_price: price, free_shipping_over: freeOver, shipping_note: t.shipping_note }],
         ['policies', { returns: t.returns }],
         ['catalog', { made_to_order: pickup.made_to_order, lead_time: t.lead_time, show_sold: pickup.show_sold }],
       ]),
