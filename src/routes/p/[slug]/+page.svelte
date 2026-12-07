@@ -4,7 +4,7 @@
   import { moneyShort } from '$lib/money';
   import { photoSrc } from '$lib/photos';
   import { effectivePriceOf } from '$lib/price';
-  import { leadTime, streetLine, telHref } from '$lib/settings';
+  import { leadTime, pickupOffered, shippingOffered, streetLine, telHref } from '$lib/settings';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
@@ -15,7 +15,7 @@
   const price = $derived(moneyShort(effectivePriceOf(p)));
   const lead = $derived(leadTime(s));
   const ogDesc = $derived(
-    `${price} · ${p.sold_out ? 'Sold. ' : ''}${p.description.replace(/\s+/g, ' ').slice(0, 150)} Order online, pick up at ${s.store.name}.`.trim(),
+    `${price} · ${p.sold_out ? 'Sold. ' : ''}${p.description.replace(/\s+/g, ' ').slice(0, 150)} ${pickupOffered(s) ? `Order online, pick up at ${s.store.name}.` : `Order online from ${s.store.name}, shipped to your door.`}`.trim(),
   );
 </script>
 
@@ -79,11 +79,16 @@
           {/if}
         {/if}
         <ul class="perks">
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bag" /></svg><span
-              ><b>Free store pickup</b> at {streetLine(s)}{#if s.store.city}, {s.store.city}{/if}</span
-            >
-          </li>
+          {#if pickupOffered(s)}
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bag" /></svg><span
+                ><b>Free store pickup</b> at {streetLine(s)}{#if s.store.city}, {s.store.city}{/if}</span
+              >
+            </li>
+          {/if}
+          {#if shippingOffered(s)}
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bag" /></svg><span><b>Shipped to your door</b></span></li>
+          {/if}
           {#if s.store.phone}
             <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone" /></svg><span>Questions? Call <a href={telHref(s)}>{s.store.phone}</a></span></li>
           {/if}

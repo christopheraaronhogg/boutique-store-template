@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pickupOffered, shippingOffered } from '$lib/settings';
   import { money } from '$lib/money';
   import { photoSrc } from '$lib/photos';
   import type { PageData } from './$types';
@@ -48,7 +49,7 @@
         </div>
         <div class="panel">
           <div class="sumrow total" style="border:0;margin:0;padding-top:0"><span>Subtotal</span><span>{money(data.subtotal)}</span></div>
-          <p class="smallnote">Free pickup at the store. You'll add your details on the next step.</p>
+          <p class="smallnote">{pickupOffered(data.settings) && shippingOffered(data.settings) ? 'Free pickup at the store, or we ship it to your door.' : pickupOffered(data.settings) ? 'Free pickup at the store.' : 'We ship it straight to your door.'} You'll add your details on the next step.</p>
           <a class="btn btn-hot" style="display:block;margin-top:14px" href="/checkout">Check out</a>
           <a class="btn btn-line" style="display:block;margin-top:10px" href="/#shop">Keep shopping</a>
         </div>
