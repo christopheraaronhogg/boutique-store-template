@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Product } from '$lib/server/catalog';
+import { squareStatus, type SquareKeys } from '$lib/server/squareConnect';
 import { moneyShort } from '$lib/money';
 import { loadSettings } from '$lib/server/settings';
 import { fullAddress } from '$lib/settings';
@@ -16,7 +17,7 @@ import { makeUploadLink, UPLOAD_LINK_HOURS } from '$lib/server/owner/uploads';
 import { sendTestOrderEmail, type MailEnv } from '$lib/server/orderEmail';
 import { todayList } from '$lib/server/today';
 
-export type ToolContext = { db: D1Database; bucket: R2Bucket; origin: string; fetcher?: typeof fetch; mail?: MailEnv };
+export type ToolContext = { db: D1Database; bucket: R2Bucket; origin: string; fetcher?: typeof fetch; mail?: MailEnv; square?: Partial<SquareKeys> };
 
 export const MAX_CALL_BYTES = 24 * 1024 * 1024;
 
@@ -58,6 +59,7 @@ export const CHANGE_GUIDE: { she_says: string; do: string }[] = [
   { she_says: 'What do I need to do today?', do: 'todays_to_do (show it as a short table: to order from her supplier, on the way, ready for pickup)' },
   { she_says: 'What orders do I have?', do: 'list_orders (open orders by default)' },
   { she_says: 'Am I getting order emails? / turn on order emails', do: 'test_order_email (sends her a sample; if it says off or failed, it says why). Turning them on is step 7 of SETUP-PASTE.md' },
+  { she_says: 'Connect Square / can I take cards? / is Square working?', do: 'payment_status. To connect, send her to the Card payments page in her store manager (the link it returns); she pastes her Square access token there herself, never in this chat' },
   { she_says: 'I ordered it / it came in / they picked it up', do: 'update_order status "ordered" / "ready" / "picked_up"' },
 ];
 
@@ -408,6 +410,17 @@ export function buildServer(ctx: ToolContext): McpServer {
           (r) => `Removed ${r.removed} sample purse${r.removed === 1 ? '' : 's'}`,
         );
       }),
+  );
+
+  server.registerTool(
+    'payment_status',
+    {
+      title: 'Card payment status',
+      description: 'Whether Square card payments are connected, live or test mode, the Square business and location, and the store manager page where she connects or changes Square. Never ask her for her Square token in chat: she pastes it on that page herself.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () => run(async () => ({ ...(await squareStatus(ctx.db, ctx.square ?? {})), connect_page: `${ctx.origin}/admin/payments` })),
   );
 
   server.registerTool(

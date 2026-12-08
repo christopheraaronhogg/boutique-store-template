@@ -4,9 +4,25 @@ Until this is done, checkout is a clearly marked test and no money moves.
 
 How it works: at checkout the store makes a Square payment link for the order (itemized, with the order number) and sends the shopper to Square's secure payment page. Card details never touch the store. Square emails the shopper a receipt. When the payment goes through, Square tells the store (a signed webhook to `/square/webhook`) and the order turns Paid; if the shopper comes back first, the order page asks Square itself. Paid orders show up in the owner's Square app and reports. Refunds are made in the Square app, and the store notes them on the order. Square's Free plan charges 2.9% + 30¢ per online card payment, with no monthly fee.
 
-Everything is in the owner's own Square account, set up in two websites with no terminal and no code change. Her keys go straight into Cloudflare as secrets: she copies them from Square and pastes them into Cloudflare herself, and never pastes them into a chat.
+Everything is in the owner's own Square account. Her token never goes in a chat: she pastes it into her own store manager or her own Cloudflare dashboard.
 
-## Steps (Muse walks her through these, one at a time)
+## The easy way: paste one token (Muse walks her through this)
+
+1. **Square app.** On a computer, at developer.squareup.com/apps, sign in with her normal Square login. Tap Create an application (any name, like "My website"). Nothing to pay.
+2. **Copy the token.** In the app, flip the switch at the top to **Production** (or leave it on **Sandbox** to try it with no real money first). Open Credentials and copy the **Access token**.
+3. **Paste it in the store.** Store manager, **Payments** (`/admin/payments`), paste it, tap **Connect Square**.
+
+The store does the rest: it checks the token with Square, works out live or test from the token, picks her card-taking location (or asks which one if she has several), and registers its own webhook with Square. The page then says "Connected to Square" with her business and location. The token and webhook key are kept encrypted in the store's database with `STORE_KEY`; they never show on a page or in Muse's tools. A personal access token doesn't expire, so there is nothing to renew.
+
+To try it: buy a purse and pay. With a sandbox token, use Square's test card 4111 1111 1111 1111, any future date, CVV 111, any ZIP. To go live after testing, paste the Production token the same way. **Disconnect** on the same page turns card payments off and removes the webhook at Square. Muse can check it with `payment_status`.
+
+If the store's web address changes, tap Connect Square again with the same token so Square sends payments to the new address.
+
+## The other way: Cloudflare secrets
+
+This still works, and it wins over a token pasted in the store manager.
+
+### Steps
 
 1. **Square app.** At developer.squareup.com/apps, sign in with her normal Square login. Tap Create an application (any name, like "My website"). Nothing to pay.
 2. **Test keys.** In the app, keep the toggle at the top on **Sandbox**.
@@ -34,5 +50,5 @@ To disconnect Square for good: delete the app (or replace its token) at develope
 ## Notes
 
 - Prices are charged as listed; the store doesn't add sales tax yet. If tax should be added online, set it up in Square (Items & Services, Taxes) and we'll pass it through.
-- A token from an app under her own Square login is Square's supported way to connect her own account. A "Connect with Square" button (OAuth) for many stores is a later step.
+- A token from an app under her own Square login is Square's supported way to connect her own account. A "Sign in with Square" button (OAuth) would need one Square app shared by every store, plus a relay to send each store its sign-ins and webhooks, so each store would depend on whoever owns that app. The store keeps her own app instead.
 - Secrets: `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID`, `SQUARE_WEBHOOK_SIGNATURE_KEY`, `SQUARE_ENVIRONMENT` (`sandbox` or `production`; anything else is treated as sandbox). `PAYMENT_DRIVER` (`test` or `square`) is optional and only forces a choice.

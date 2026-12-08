@@ -1,11 +1,11 @@
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider';
 import { sameSecret } from '$lib/server/owner/secrets';
 import { mcpApi, type OwnerProps } from './api';
-import { publicOrigin, STORE_SCOPE, type StoreEnv } from './env';
+import { MIN_STORE_KEY, publicOrigin, STORE_SCOPE, type StoreEnv } from './env';
 
 type Handler = { fetch(request: Request, env: StoreEnv, ctx: ExecutionContext): Response | Promise<Response> };
 
-export const MIN_STORE_KEY = 32;
+export { MIN_STORE_KEY };
 
 export function storeProvider(env: StoreEnv, site: Handler): OAuthProvider<StoreEnv> {
   const origin = publicOrigin(env);
