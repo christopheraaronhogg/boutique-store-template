@@ -12,6 +12,7 @@
     ['/admin/purses', 'Purses'],
     ['/admin/store', 'Store info'],
     ['/admin/changes', 'Recent changes'],
+    ['/admin/payments', 'Card payments'],
     ['/admin', 'Orders'],
   ];
   const title = $derived(TITLES.find(([path]) => page.url.pathname.startsWith(path))?.[1] ?? 'Store manager');
@@ -47,6 +48,7 @@
           <a href="/admin/purses" aria-current={here('/admin/purses')}>Purses</a>
           <a href="/admin/store" aria-current={here('/admin/store')}>Store info</a>
           <a href="/admin/changes" aria-current={here('/admin/changes')}>Changes</a>
+          <a href="/admin/payments" aria-current={here('/admin/payments')}>Payments</a>
         </nav>
       </div>
     </header>

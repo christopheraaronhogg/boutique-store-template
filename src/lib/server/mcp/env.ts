@@ -14,6 +14,7 @@ export type StoreEnv = {
   SQUARE_ACCESS_TOKEN?: string;
   SQUARE_LOCATION_ID?: string;
   SQUARE_WEBHOOK_SIGNATURE_KEY?: string;
+  SQUARE_CONNECTED_HERE?: string;
   EMAIL?: unknown;
   ORDER_EMAIL_FROM?: string;
   OAUTH_PROVIDER?: OAuthHelpers;
@@ -22,6 +23,8 @@ export type StoreEnv = {
 export type DeployedEnv = Omit<StoreEnv, 'PUBLIC_URL'> & { PUBLIC_URL?: string };
 
 export const STORE_SCOPE = 'store';
+
+export const MIN_STORE_KEY = 32;
 
 export function publicOrigin(env: Pick<StoreEnv, 'PUBLIC_URL'>): string {
   const url = new URL(env.PUBLIC_URL);

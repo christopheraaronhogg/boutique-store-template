@@ -6,6 +6,7 @@ import { loadSettings } from '$lib/server/settings';
 import { ownerOrders } from '$lib/server/orders';
 import { todayList } from '$lib/server/today';
 import { sendMorningEmail } from '$lib/server/orderEmail';
+import { withSquareConnection } from '$lib/server/squareConnect';
 
 const providers = new Map<string, OAuthProvider<StoreEnv>>();
 const ORIGIN_KEY = 'store:origin';
@@ -19,7 +20,7 @@ export default {
   async fetch(request: Request, deployed: DeployedEnv, ctx: ExecutionContext): Promise<Response> {
     const insecure = httpsRedirect(request);
     if (insecure) return insecure;
-    const env: StoreEnv = { ...deployed, PUBLIC_URL: storeOrigin(deployed, request) };
+    const env: StoreEnv = await withSquareConnection({ ...deployed, PUBLIC_URL: storeOrigin(deployed, request) });
     if (!deployed.PUBLIC_URL && env.PUBLIC_URL !== rememberedOrigin) {
       rememberedOrigin = env.PUBLIC_URL;
       ctx.waitUntil(rememberOrigin(deployed.OAUTH_KV, env.PUBLIC_URL));
