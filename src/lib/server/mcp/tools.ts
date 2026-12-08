@@ -6,11 +6,15 @@ import { squareStatus, type SquareKeys } from '$lib/server/squareConnect';
 import { moneyShort } from '$lib/money';
 import { loadSettings } from '$lib/server/settings';
 import { fullAddress } from '$lib/settings';
-import { moveOrder, nextStatuses, ownerOrder, ownerOrders, type Order, type OrderStatus } from '$lib/server/orders';
+import { moveOrder, nextStatuses, ownerOrder, ownerOrders, setTracking, type Order, type OrderStatus } from '$lib/server/orders';
+import { trackingInfo } from '$lib/tracking';
 import { MAX_PHOTOS_PER_CALL, PhotoProblem, pictureFrom } from '$lib/server/owner/images';
 import { clearStorePhoto, setStorePhoto, STORE_PHOTO_SPOTS } from '$lib/server/owner/storePhotos';
-import { addPhotos, changePurse, clearSamples, coverPhoto, createPurse, justAdded, listPurses, movePurse, OwnerProblem, planPlace, purse, purseNames, purseOrder, removePhoto, REPEAT_MINUTES, styles, type PhotoResult } from '$lib/server/owner/purses';
+import { addPhotos, changePurse, clearSamples, coverPhoto, createPurse, justAdded, listPurses, movePurse, OwnerProblem, planPlace, purse, purseNames, purseOrder, removePhoto, REPEAT_MINUTES, styleId, styles, type PhotoResult } from '$lib/server/owner/purses';
 import { changeSettings, describeEditable, EDITABLE_SECTIONS } from '$lib/server/owner/settings';
+import { addStyle, removeStyle, renameStyle } from '$lib/server/owner/styles';
+import { arrangePage, describePage } from '$lib/server/owner/pageLayout';
+import { PAGE_PARTS } from '$lib/pageLayout';
 import { applySetup, BRAND_IMAGES } from '$lib/server/owner/setup';
 import { addedPurse, beforeChange, recentChanges, recordChange, undoChange, type Targets } from '$lib/server/owner/history';
 import { makeUploadLink, UPLOAD_LINK_HOURS } from '$lib/server/owner/uploads';
@@ -40,6 +44,7 @@ export const CHANGE_GUIDE: { she_says: string; do: string }[] = [
   { she_says: 'Change a price, name or description / put it on sale', do: 'list_purses search:"<words>" to find it, then update_purse (sale_price; null ends the sale)' },
   { she_says: 'This one sold / take it down / put it back up', do: 'update_purse sold:true, or status "hidden" / "live"' },
   { she_says: 'Put this purse first / move the pink one after the black tote', do: 'move_purse with purse_ids and to:"first", "last", "after" or "before" (other_purse_id for after/before; find ids with list_purses)' },
+  { she_says: 'Add a new purse style / rename a style / remove a style', do: 'add_style name, rename_style style and new_name, or remove_style style (its purses stay on the site with no style)' },
   { she_says: 'Add more photos / use this as the main photo', do: 'add_photos (as_cover:true for the main photo), or set_cover_photo' },
   { she_says: 'Use this picture of me on the site', do: 'set_store_photo spot:"about"' },
   { she_says: 'Change the big photo at the top of the site', do: 'set_store_photo spot:"home"' },
@@ -48,6 +53,8 @@ export const CHANGE_GUIDE: { she_says: string; do: string }[] = [
   { she_says: 'Announce a sale or event', do: 'update_store_settings section:"banner" changes:{enabled:true, headline:"…", text:"…", starts_on:"2026-12-01", ends_on:"2026-12-24"}' },
   { she_says: 'Change my story / the About section', do: 'update_store_settings section:"about" changes:{story:"<her words>"} (only words she gave you)' },
   { she_says: 'Change the words at the top of the home page', do: 'update_store_settings section:"home" changes:{hero_title, hero_script, hero_text}' },
+  { she_says: 'Move my story above the purses / hide the How it works part / show it again', do: 'arrange_home_page order:["about","shop"] (list the sections in the order she wants; the rest keep their order), hide:["how"], show:["how"]' },
+  { she_says: 'Change a heading or button further down the home page', do: 'update_store_settings section:"layout" changes:{shop_title, shop_script, how_title, step1_text, shop_button, …} (names from what_can_i_change; leave order and hidden to arrange_home_page)' },
   { she_says: 'New phone number, address or Facebook link', do: 'update_store_settings section:"store"' },
   { she_says: 'Turn on shipping for $9.95 / free shipping over $150 / turn off shipping', do: 'update_store_settings section:"fulfillment" {shipping_on:true, shipping_price:9.95} or {free_shipping_over:150} or {shipping_on:false}; store pickup on/off is {pickup_on:true/false} (pickup and shipping cannot both be off) (dollars; a price is needed before shipping can be on; one flat price per order)' },
   { she_says: 'Pickup instructions / return policy', do: 'update_store_settings section:"fulfillment" {pickup_instructions} or section:"policies" {returns}' },
@@ -75,7 +82,7 @@ Adding a purse: from her photos, suggest a short name and a warm two-paragraph d
 Prices are in US dollars. "sold" marks a one-of-a-kind purse as sold; "hidden" takes it off the site. Sample purses are placeholders; offer to remove them with remove_sample_purses once she has her own.
 Orders: move an order to "ordered" when she orders it from her supplier, "ready" when it arrives, and "picked_up" when the customer has it. For an order marked ship (it has a ship_address), she orders it from her supplier shipped straight to that address: give her the address, move it to "ordered" when she orders it, then "picked_up" when it has shipped (skip "ready"). Never mention suppliers to shoppers. Only cancel an order when she asks to.
 Undo: every change to purses, photos and store settings is saved in a history. When she says "undo that", "put it back" or "I liked it better before", call undo_change: with no id it undoes her most recent change, and you can undo again to step further back. To undo something older, call recent_changes and pass its change_id. Undoing an undo puts the change back. If undo_change says something was changed again since, tell her in plain words and undo the later change first. Order changes and emails to customers can't be undone. Changes to the website's code are not in this history; whoever set up her store rolls those back.
-After a change, give her the website link so she can see it. If something she wants isn't in this list (a new kind of page or a different layout), tell her it's not something you can change yet and that whoever set up her store can add it.`;
+After a change, give her the website link so she can see it. If something she wants isn't in this list (a new kind of page or a new kind of section), tell her it's not something you can change yet and that whoever set up her store can add it.`;
 
 export function buildServer(ctx: ToolContext): McpServer {
   const server = new McpServer({ name: 'boutique-store', version: '1.0.0' }, { instructions: SERVER_INSTRUCTIONS });
@@ -142,7 +149,7 @@ export function buildServer(ctx: ToolContext): McpServer {
         undo: 'Changes to purses, photos and settings can be undone: undo_change puts back her last change, recent_changes lists older ones with their change_id.',
         changes: CHANGE_GUIDE,
         settings_now: describeEditable(await loadSettings(ctx.db)),
-        not_possible_yet: 'New kinds of pages and layout. Tell her whoever set up her store can add these.',
+        not_possible_yet: 'New kinds of pages and new kinds of home page sections. Tell her whoever set up her store can add these.',
       })),
   );
 
@@ -480,14 +487,21 @@ export function buildServer(ctx: ToolContext): McpServer {
     {
       title: 'Move an order along',
       description:
-        'Change an order\'s status: "ordered" (ordered from the supplier), "ready" (in the store for pickup), or "picked_up" (the customer has it, or for a shipped order, she shipped it).',
+        'Change an order\'s status: "ordered" (ordered from the supplier), "ready" (in the store for pickup), or "picked_up" (the customer has it, or for a shipped order, she shipped it). For a shipped order, pass the tracking number she gives you as tracking; to add or fix tracking on an order already shipped, call this again with status "picked_up" and the tracking number.',
       inputSchema: {
         number: z.string().min(3).max(30),
         status: z.enum(['ordered', 'ready', 'picked_up']),
+        tracking: z.string().max(60).optional().describe('For a shipped order: the tracking number she pasted. Shown to the customer on their order page.'),
       },
       annotations: { destructiveHint: false },
     },
-    ({ number, status: to }) => run(async () => orderCard(await ownerMove(ctx.db, number, to))),
+    ({ number, status: to, tracking }) =>
+      run(async () => {
+        const now = await ownerOrder(ctx.db, number);
+        if (now && !now.ship && tracking?.trim()) throw new OwnerProblem(`Order ${now.number} is not a shipped order, so it has no tracking number.`);
+        const order = now && now.status === to && tracking?.trim() ? now : await ownerMove(ctx.db, number, to);
+        return orderCard(tracking?.trim() ? await ownerTracking(ctx.db, order.number, tracking) : order);
+      }),
   );
 
   server.registerTool(
@@ -502,10 +516,55 @@ export function buildServer(ctx: ToolContext): McpServer {
   );
 
   server.registerTool(
+    'add_style',
+    {
+      title: 'Add a purse style',
+      description: 'Add a new purse style (a group shoppers can tap on the site, like Wallets). It shows on the site once a live purse uses it. Returns every style.',
+      inputSchema: { name: z.string().min(2).max(40) },
+      annotations: { destructiveHint: false },
+    },
+    ({ name }) =>
+      run(async () => {
+        const added = await addStyle(ctx.db, name);
+        return { added: added.name, styles: (await styles(ctx.db)).map((st) => st.name) };
+      }),
+  );
+
+  server.registerTool(
+    'rename_style',
+    {
+      title: 'Rename a purse style',
+      description: 'Rename one of the purse styles from store_summary. The purses in it keep the style under its new name.',
+      inputSchema: { style: z.string().min(2).max(60).describe('The style as it is named now.'), new_name: z.string().min(2).max(40) },
+      annotations: { destructiveHint: false },
+    },
+    ({ style, new_name }) =>
+      run(async () => {
+        const { style: now, was } = await renameStyle(ctx.db, (await styleId(ctx.db, style))!, new_name);
+        return { renamed: was, to: now.name, styles: (await styles(ctx.db)).map((st) => st.name) };
+      }),
+  );
+
+  server.registerTool(
+    'remove_style',
+    {
+      title: 'Remove a purse style',
+      description: 'Remove one of the purse styles. Its purses stay on the site with no style. Only do this when the owner asks, and confirm the style name with her first.',
+      inputSchema: { style: z.string().min(2).max(60) },
+      annotations: { destructiveHint: true },
+    },
+    ({ style }) =>
+      run(async () => {
+        const gone = await removeStyle(ctx.db, (await styleId(ctx.db, style))!);
+        return { removed: gone.removed, purses_now_without_a_style: gone.purses, styles: (await styles(ctx.db)).map((st) => st.name) };
+      }),
+  );
+
+  server.registerTool(
     'get_store_settings',
     {
       title: 'Store settings',
-      description: `Everything on the website she can change in words, with current values: ${EDITABLE_SECTIONS.join(', ')}. Store is name, address, phone and links; home is the words at the top of the home page; about is her Meet section; banner is the announcement bar; hours are her open hours; closures are days the shop is closed; fulfillment is pickup instructions, pickup_on, and shipping (shipping_on, shipping_price, free_shipping_over in dollars, shipping_note); policies is the return policy; catalog is lead time and showing sold purses.`,
+      description: `Everything on the website she can change in words, with current values: ${EDITABLE_SECTIONS.join(', ')}. Store is name, address, phone and links; home is the words at the top of the home page; about is her Meet section; banner is the announcement bar; hours are her open hours; closures are days the shop is closed; fulfillment is pickup instructions, pickup_on, and shipping (shipping_on, shipping_price, free_shipping_over in dollars, shipping_note); policies is the return policy; catalog is lead time and showing sold purses; layout is the headings and button words for the rest of the home page (its order and hidden lists are changed with arrange_home_page).`,
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -526,6 +585,26 @@ export function buildServer(ctx: ToolContext): McpServer {
     },
     ({ section, changes }) =>
       run(() => tracked('update_store_settings', { settings: [section] }, () => changeSettings(ctx.db, section, changes), () => `Changed the store's ${section} settings`)),
+  );
+
+  server.registerTool(
+    'arrange_home_page',
+    {
+      title: 'Arrange the home page',
+      description:
+        `Move the sections of the home page up or down, or hide and show them. Sections: ${PAGE_PARTS.join(', ')} (hero is the top of the page and always stays first; trust is the strip of promises; shop is the purses; how is How it works; about is her story; more is what else the shop carries; visit is address and hours). order: list sections in the order she wants; any left out keep their current order after them. hide and show: trust, how, about and more can be hidden; hero, shop and visit always show. With no arguments it only reports the page as it is now. Examples: {order:["about","shop"]} puts her story above the purses; {hide:["how"]}; {show:["how"]}. It is live as soon as this returns, and undo_change puts it back.`,
+      inputSchema: {
+        order: z.array(z.string()).max(PAGE_PARTS.length).optional(),
+        hide: z.array(z.string()).max(PAGE_PARTS.length).optional(),
+        show: z.array(z.string()).max(PAGE_PARTS.length).optional(),
+      },
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    ({ order, hide, show }) =>
+      run(async () => {
+        if (order === undefined && !hide?.length && !show?.length) return { home_page: describePage(await loadSettings(ctx.db)), website: ctx.origin };
+        return tracked('arrange_home_page', { settings: ['layout', 'about'] }, async () => ({ home_page: await arrangePage(ctx.db, { order, hide, show }), website: ctx.origin }), () => 'Arranged the home page');
+      }),
   );
 
   server.registerTool(
@@ -631,6 +710,14 @@ async function ownerMove(db: D1Database, number: string, to: OrderStatus, reason
   }
 }
 
+async function ownerTracking(db: D1Database, number: string, tracking: string): Promise<Order> {
+  try {
+    return await setTracking(db, number, tracking);
+  } catch (e) {
+    throw new OwnerProblem((e as Error).message);
+  }
+}
+
 function card(ctx: ToolContext, p: Product, full: boolean) {
   return {
     id: p.id,
@@ -659,6 +746,7 @@ function orderCard(o: Order) {
     delivery: o.ship ? 'ship' : 'pickup',
     ship_address: o.ship ? o.ship_address : null,
     shipping: o.ship ? moneyShort(o.shipping_cents) : null,
+    tracking: o.ship ? trackingInfo(o.tracking) : null,
     total: moneyShort(o.total_cents),
     placed: o.created_at,
     paid: o.paid_at,
